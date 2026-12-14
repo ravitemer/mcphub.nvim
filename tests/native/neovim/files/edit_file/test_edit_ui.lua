@@ -104,6 +104,68 @@ T["simple_change_acceptance"] = function()
     eq(final_result.current_lines[2], '    return "new value"')
 end
 
+local function preview_new_file(path)
+    -- Neovim also maps longer sequences starting with "gr".
+    _G.child.o.timeoutlen = 20
+    _G.child.lua_func(function(file)
+        local EditSession = require("mcphub.native.neovim.files.edit_file.edit_session")
+        _G.session = EditSession.new(file, "", {
+            ui = { go_to_origin_on_complete = false },
+            feedback = { ui = { send_diagnostics = false } },
+        })
+        _G.session:start({ interactive = true, replace_file_content = "local answer = 42\nreturn answer\n" })
+    end, path)
+    eq(_G.child.get_lines(), { "local answer = 42", "return answer" })
+    eq(vim.fn.isdirectory(vim.fn.fnamemodify(path, ":h")), 0)
+end
+
+T["rejecting a new file leaves no file or parent directories"] = function()
+    local dir = vim.fn.tempname()
+    local path = dir .. "/nested/example.lua"
+    preview_new_file(path)
+    _G.child.type_keys("gr")
+    eq(vim.wait(1500, function()
+        return not _G.child.is_blocked() and _G.child.get_lines()[1] == ""
+    end), true)
+    eq(vim.fn.filereadable(path), 0)
+    eq(vim.fn.isdirectory(dir), 0)
+    eq(_G.child.get_lines(), { "" })
+    eq(_G.child.bo.modified, false)
+end
+
+T["accepting a new file creates its directories and saves its contents"] = function()
+    local dir = vim.fn.tempname()
+    local path = dir .. "/nested/example.lua"
+    preview_new_file(path)
+    _G.child.type_keys("ga")
+    eq(vim.wait(1500, function()
+        return vim.fn.filereadable(path) == 1
+    end), true)
+    local saved = vim.fn.readfile(path)
+    vim.fn.delete(dir, "rf")
+    eq(saved, { "local answer = 42", "return answer" })
+end
+
+T["rejecting a replacement leaves pre-existing unsaved edits in the buffer"] = function()
+    local path = vim.fn.tempname()
+    vim.fn.writefile({ "saved" }, path)
+    path = vim.fn.resolve(path)
+    _G.child.cmd("edit " .. vim.fn.fnameescape(path))
+    _G.child.set_lines({ "draft" })
+    _G.child.lua_func(function(file)
+        local EditSession = require("mcphub.native.neovim.files.edit_file.edit_session")
+        _G.session = EditSession.new(file, "")
+        _G.session:start({ interactive = true, replace_file_content = "suggestion" })
+    end, path)
+    eq(_G.child.get_lines(), { "suggestion" })
+    _G.child.type_keys(",")
+    eq(_G.child.get_lines(), { "draft" })
+    local saved = vim.fn.readfile(path)
+    vim.fn.delete(path)
+    eq(saved, { "saved" })
+    eq(_G.child.bo.modified, true)
+end
+
 T["simple_change_rejection"] = function()
     local file_content = 'function test()\n    return "original value"\nend'
 

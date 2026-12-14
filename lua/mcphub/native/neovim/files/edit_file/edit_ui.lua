@@ -15,6 +15,7 @@ EditUI.__index = EditUI
 ---@field file_path string Path to the file
 ---@field located_blocks LocatedBlock[] Blocks to process
 ---@field original_content string Original file content
+---@field was_modified boolean Whether the buffer had unsaved edits before review
 ---@field callbacks table Success/cancel callbacks
 ---@field augroup integer Autocommand group ID
 ---@field is_replacing_entire_file boolean Whether the entire file is being replaced
@@ -72,6 +73,7 @@ function EditUI:start_interactive_editing(opts)
         file_path = opts.file_path,
         located_blocks = opts.located_blocks,
         original_content = opts.original_content,
+        was_modified = vim.bo[bufnr].modified,
         hunk_extmarks = {},
         current_hunk_index = 1,
         completed_hunks = {},
@@ -432,9 +434,29 @@ function EditUI:_reject_all_remaining_hunks()
     self:_complete_session()
 end
 
+local function all_rejected(state)
+    for _, hunk in ipairs(state.hunk_blocks) do
+        if state.completed_hunks[hunk.hunk_id] ~= "rejected" then
+            return false
+        end
+    end
+    return #state.hunk_blocks > 0
+end
+
 function EditUI:write_if_modified()
     local file = self.state.file_path
     local buf_state = vim.bo[self.state.bufnr]
+    -- Undoing a preview can leave 'modified' set. Rejecting every hunk must
+    -- never save the user's draft or create an empty file.
+    if all_rejected(self.state) then
+        if not self.state.was_modified and buf_state.modified then
+            local lines = vim.api.nvim_buf_get_lines(self.state.bufnr, 0, -1, false)
+            if table.concat(lines, "\n") == self.state.original_content then
+                buf_state.modified = false
+            end
+        end
+        return
+    end
     if file and (buf_state and buf_state.modified) then
         local ok, err = pcall(vim.cmd.write, file)
         if not ok and err:match("E212") then
