@@ -1209,7 +1209,10 @@ function MCPHub:connect_sse()
     ---@diagnostic disable-next-line: missing-fields
     local sse_job = Job:new({
         command = "curl",
+        enable_recording = false,
         args = {
+            "--silent",
+            "--show-error",
             "--no-buffer",
             "--tcp-nodelay",
             "--retry",
