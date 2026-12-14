@@ -1,13 +1,25 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Report a vulnerability privately
 
-Use this section to tell people about which versions of MCPHub.nvim are currently being supported with security updates.
+[Open a private security report for mcphub.nvim](https://github.com/ravitemer/mcphub.nvim/security/advisories/new).
+You can also open the repository’s Security tab and choose **Report a vulnerability**.
+For a problem involving both projects, submit one report and mention both components.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.0.x   | :white_check_mark: |
-| < 1.0.0 | :x:                |
+Keep sensitive details out of public issues, pull requests and discussions. Include the following information when available.
+
+- Affected release or commit, operating system, Node and Neovim versions
+- Expected behaviour, observed behaviour and potential impact
+- Minimal reproduction steps using synthetic data, with relevant settings and logs
+- Any proposed mitigation or disclosure deadline
+
+Remove credentials, authorization URLs, personal paths and private server data before sharing.
+Use the private report for follow-up and coordination.
+
+## Versions and disclosure
+
+Please identify the exact version you tested, including whether you run a release or the main branch.
+The maintainer will assess affected versions, coordinate a fix privately and publish guidance when a fix or mitigation is available.
 
 ## Security Considerations
 
@@ -32,37 +44,3 @@ Use this section to tell people about which versions of MCPHub.nvim are currentl
    - Be cautious with file operations
    - Validate all paths before operations
    - Don't execute arbitrary commands
-
-## Reporting a Vulnerability
-
-We take the security of MCPHub.nvim seriously. If you believe you have found a security vulnerability, please report it to us as described below.
-
-**Please do NOT report security vulnerabilities through public GitHub issues.**
-
-Instead, please report them via email to [mail](). You should receive a response within 48 hours. If for some reason you do not, please follow up via email to ensure we received your original message.
-
-Please include the following information:
-
-- Type of issue
-- Location of the affected source code
-- Step-by-step instructions to reproduce
-- Impact of the issue
-- Suggested fix if possible
-
-## Preferred Languages
-
-We prefer all communications to be in English.
-
-## Disclosure Policy
-
-When we receive a security bug report, we will:
-
-1. Confirm the problem and determine affected versions
-2. Audit code for similar problems
-3. Prepare fixes for all supported versions
-4. Release new security versions
-5. Announce the vulnerability and fixes
-
-## Comments on this Policy
-
-If you have suggestions on how this process could be improved, please submit a pull request.
