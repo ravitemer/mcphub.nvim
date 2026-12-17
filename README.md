@@ -1,137 +1,265 @@
 <div align="center" markdown="1">
-   <sup>Special thanks to:</sup>
-   <br>
-   <br>
-   <a href="https://www.warp.dev/mcp-hub-nvim">
-      <img alt="Warp sponsorship" src="https://github.com/user-attachments/assets/fae9c70d-51de-43fa-af65-c82228ba67f9">
-   </a>
+<h1><img width="30px" style="display:inline;vertical-align:middle;" src="https://github.com/user-attachments/assets/5cdf9d69-3de7-458b-a670-5153a97c544a" alt="MCP Hub logo" /> MCP Hub</h1>
 
-### [The Intelligent Terminal](https://www.warp.dev/mcp-hub-nvim)
+**A Model Context Protocol (MCP) client and server manager for Neovim**
 
-[Run mcphub.nvim in Warp today](https://www.warp.dev/mcp-hub-nvim)<br>
+[![Neovim](https://img.shields.io/badge/Neovim-%3E%3D%200.10-57A143?style=flat-square&logo=neovim&logoColor=white)](https://neovim.io)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D%2022-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![MCP](https://img.shields.io/badge/MCP-2025--06--18-111827?style=flat-square)](https://modelcontextprotocol.io)
+[![NixOS](https://img.shields.io/badge/NixOS-Flake-5277C3?style=flat-square&logo=nixos&logoColor=white)](https://nixos.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/NTqfxXsNuN)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ravitemer)
+
+[Documentation](https://ravitemer.github.io/mcphub.nvim/) · [Quick Start](#-quick-start) · [Chat Plugins](#-chat-plugin-integrations) · [Workspaces](https://ravitemer.github.io/mcphub.nvim/workspace) · [Troubleshooting](https://ravitemer.github.io/mcphub.nvim/other/troubleshooting)
 
 </div>
-<hr>
 
-<div align="center" markdown="1">
-<h1> <img width="28px" style="display:inline;" src="https://github.com/user-attachments/assets/5cdf9d69-3de7-458b-a670-5153a97c544a"/> MCP HUB</h1>
+<br />
 
-[![Lua](https://img.shields.io/badge/Lua-2C2D72?style=flat-square&logo=lua&logoColor=white)](https://www.lua.org)
-[![NixOS](https://img.shields.io/badge/NixOS-5277C3?style=flat-square&logo=nixos&logoColor=white)](https://nixos.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Discord](https://img.shields.io/badge/Discord-Join-7289DA?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/NTqfxXsNuN)
-</div>
+MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers into Neovim with a fast interactive UI (`:MCPHub`), a shared local backend ([`mcp-hub`](https://github.com/ravitemer/mcp-hub)), built-in Lua native servers, and first-class integrations for **CodeCompanion**, **Avante**, and **CopilotChat**.
 
-MCP Hub is a MCP client for neovim that seamlessly integrates [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) servers into your editing workflow. It provides an intuitive interface for managing, testing, and using MCP servers with your favorite chat plugins.
+![MCP Hub Neovim UI](https://github.com/user-attachments/assets/7c299fbd-4820-4065-8b07-50db66179d3d)
 
-![Image](https://github.com/user-attachments/assets/7c299fbd-4820-4065-8b07-50db66179d3d)
+---
 
-## 💜 Sponsors
+## Why MCP Hub?
 
-<!-- sponsors --> <p align="center"> <a href="https://github.com/CryogenicPlanet"><img src="https://github.com/CryogenicPlanet.png" width="50px" alt="CryogenicPlanet" /></a> <a href="https://github.com/olimorris"><img src="https://github.com/olimorris.png" width="50px" alt="Oli Morris" /></a> <a href="https://github.com/supermemoryai"><img src="https://github.com/supermemoryai.png" width="50px" alt="Super Memory" /></a> <a href="https://github.com/yingmanwumen"><img src="https://github.com/yingmanwumen.png" width="50px" alt="yingmanwumen" /></a> <a href="https://github.com/yetone"><img src="https://github.com/yetone.png" width="50px" alt="Yetone" /></a> <a href="https://github.com/omarcresp"><img src="https://github.com/omarcresp.png" width="50px" alt="omarcresp" /></a> <a href="https://github.com/petermoser"><img src="https://github.com/petermoser.png" width="50px" alt="petermoser" /></a> <a href="https://github.com/watsy0007"><img src="https://github.com/watsy0007.png" width="50px" alt="watsy0007" /></a> <a href="https://github.com/kohane27"><img src="https://github.com/kohane27.png" width="50px" alt="kohane27" /></a>  <a href="https://github.com/copleykj"><img src="https://github.com/copleykj.png" width="50px" alt="Kelly Copley" /></a><a href="https://github.com/nom-social"><img src="https://github.com/nom-social.png" width="50px" alt="Nom Social" /></a></p><!-- sponsors -->
+- **One Hub, Every Neovim & External Client** — Multiple Neovim instances share a single local `mcp-hub` daemon with automatic lifecycle management and real-time sync. Connect Claude Desktop, Cursor, or VS Code to the exact same hub via `:MCPHubClientConfig`.
+- **Full MCP Transport & Auth Coverage** — Local `stdio`, remote `streamable-http` and `sse`, OAuth 2.0 with PKCE, custom headers, and universal `${VAR}` / `${cmd: ...}` / VS Code `.vscode/mcp.json` variable resolution.
+- **Interactive Neovim UI** — Add, edit, toggle, and test tools, resources, and prompts directly inside `:MCPHub`. Browse and live-search the Marketplace, inspect structured **Logs & Issues**, and customize icons (or disable Nerd Fonts with `ui.use_nerd_fonts = false`).
+- **Security-First Design (`7.0.0`)** — Local hubs bind exclusively to `127.0.0.1` with paired per-process `0600` authentication tokens (`local-auth-v1`). Project-local configs are opt-in (`workspace.enabled = true`) and reviewed in full with SHA-256 pinning before loading.
+- **Built-in & Custom Lua Native Servers** — Includes the built-in **Neovim** server (interactive diff `edit_file`, files, LSP diagnostics, terminal) and **MCPHub** server, plus a simple Lua API to write native MCP servers that work across every chat plugin.
 
-<p align="center">
-  <b>Special thanks to:</b> 
-</p>
-<p align="center">
-<a href="https://dub.sh/composio-mcp" target="_blank"> <img src="https://ravitemer.github.io/mcphub.nvim/sponsors/composio-logo.png" height="60px" alt="Composio.dev logo" />  </a>
- <a href="https://vapi.ai" target="_blank"> <img src="https://github.com/user-attachments/assets/32b4d458-b2d1-484d-b096-dfb083b44c2c" height="60px" alt="Vapi logo" /></a>
-</p>
+---
 
-## ✨ Features 
+## 🚀 Quick Start
+
+### Requirements
+
+- **Neovim** `>= 0.10.0` (built with LuaJIT)
+- **Node.js** `>= 22.0.0`
+- **[plenary.nvim](https://github.com/nvim-lua/plenary.nvim)**
+- **[jq](https://github.com/jqlang/jq)** *(optional, for sorted `servers.json` formatting)*
+
+### Option 1: Bundled Backend (Recommended)
+
+Keeps the exact matching [`mcp-hub`](https://github.com/ravitemer/mcp-hub) CLI pinned and verified inside the plugin directory:
+
+```lua
+{
+    "ravitemer/mcphub.nvim",
+    dependencies = {
+        "nvim-lua/plenary.nvim",
+    },
+    build = "bundled_build.lua", -- Installs and verifies the pinned mcp-hub binary
+    config = function()
+        require("mcphub").setup({
+            use_bundled_binary = true,
+        })
+    end,
+}
+```
+
+### Option 2: Global `mcp-hub` CLI
+
+Install the matching `mcp-hub` major release (`5.0.0` pairs with `mcphub.nvim` `7.0.0`):
+
+```bash
+npm install -g mcp-hub@5.0.0
+```
+
+```lua
+{
+    "ravitemer/mcphub.nvim",
+    dependencies = {
+        "nvim-lua/plenary.nvim",
+    },
+    config = function()
+        require("mcphub").setup()
+    end,
+}
+```
+
+> **NixOS / Home Manager / Nixvim?** Install both `ravitemer/mcp-hub` and `ravitemer/mcphub.nvim` flakes. See the [Installation Guide](https://ravitemer.github.io/mcphub.nvim/installation#nixos).
+
+Run `:checkhealth mcphub` to verify your installation, then open the UI with `:MCPHub`.
+
+### Commands
+
+| Command | Description |
+|---------|-------------|
+| `:MCPHub` | Open the interactive MCP Hub interface (Servers, Marketplace, Config, Logs, Help) |
+| `:MCPHubClientConfig` | Preview and copy ready-to-paste client configs (Stdio Bridge or Direct SSE) |
+| `:MCPHubForgetWorkspace [path]` | Clear a saved Allow/Deny decision for a project config file |
+| `:checkhealth mcphub` | Verify Neovim, Node.js, CLI compatibility, local auth, and active hub health |
+
+---
+
+## 💬 Chat Plugin Integrations
+
+<details>
+<summary><strong>CodeCompanion.nvim</strong> (v18, v19 & v20+)</summary>
+
+```lua
+require("codecompanion").setup({
+    extensions = {
+        mcphub = {
+            callback = "mcphub.extensions.codecompanion",
+            opts = {
+                make_tools = true,              -- Individual tools (@server__tool) & server groups (@server)
+                show_server_tools_in_chat = true,
+                add_mcp_prefix_to_tool_names = false,
+                show_result_in_chat = true,
+                make_vars = true,               -- MCP resources as #{mcp:server:name} editor context
+                make_slash_commands = true,     -- MCP prompts as /mcp:prompt_name slash commands
+            },
+        },
+    },
+})
+```
+
+See the [CodeCompanion Integration Guide](https://ravitemer.github.io/mcphub.nvim/extensions/codecompanion).
+
+</details>
+
+<details>
+<summary><strong>Avante.nvim</strong></summary>
+
+```lua
+require("avante").setup({
+    system_prompt = function()
+        local hub = require("mcphub").get_hub_instance()
+        return hub and hub:get_active_servers_prompt() or ""
+    end,
+    custom_tools = function()
+        return {
+            require("mcphub.extensions.avante").mcp_tool(),
+        }
+    end,
+})
+```
+
+See the [Avante Integration Guide](https://ravitemer.github.io/mcphub.nvim/extensions/avante).
+
+</details>
+
+<details>
+<summary><strong>CopilotChat.nvim</strong></summary>
+
+```lua
+require("mcphub").setup({
+    extensions = {
+        copilotchat = {
+            enabled = true,
+            convert_tools_to_functions = true,
+            convert_resources_to_functions = true,
+            add_mcp_prefix = false,
+        },
+    },
+})
+```
+
+See the [CopilotChat Integration Guide](https://ravitemer.github.io/mcphub.nvim/extensions/copilotchat).
+
+</details>
+
+---
+
+## ✨ Feature Support
 
 | Category | Feature | Support | Details |
-|----------|---------|---------|-------|
-| [**Capabilities**](https://modelcontextprotocol.io/specification/2025-03-26/server) ||||
-| | Tools | ✅ | Full support |
-| | 🔔 Tool List Changed | ✅ | Real-time updates |
-| | Resources | ✅ | Full support |
-| | 🔔 Resource List Changed | ✅ | Real-time updates |
-| | Resource Templates | ✅ | URI templates |
-| | Prompts | ✅ | Full support |
-| | 🔔 Prompts List Changed | ✅ | Real-time updates |
-| | Roots | ❌ | Not supported |
-| | Sampling | ❌ | Not supported |
-| **MCP Server Transports** ||||
-| | [Streamable-HTTP](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http) | ✅ | Primary transport protocol for remote servers |
-| | [SSE](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#backwards-compatibility) | ✅ | Fallback transport for remote servers |
-| | [STDIO](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#stdio) | ✅ | For local servers |
-| **Authentication for remote servers** ||||
-| | [OAuth](https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization) | ✅ | With PKCE flow |
-| | Headers | ✅ | For API keys/tokens |
-| **Chat Integration** ||||
-| | [Avante.nvim](https://github.com/yetone/avante.nvim) | ✅ | Tools, resources, resourceTemplates, prompts(as slash_commands) |
-| | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | Tools, resources, templates, prompts (as slash_commands), 🖼 image responses | 
-| | [CopilotChat.nvim](https://github.com/CopilotC-Nvim/CopilotChat.nvim) | ✅ | Tools, resources, function calling support |
-| **Marketplace** ||||
-| | Server Discovery | ✅ | Browse from verified MCP servers |
-| | Installation | ✅ | Manual and auto install with AI |
-| **Configuration** ||||
-| | Universal `${}` Syntax | ✅ | Environment variables and command execution across all fields |
-| | VS Code Compatibility | ✅ | Support for `servers` key, `${env:}`, `${input:}`, predefined variables |
-| | JSON5 Support | ✅ | Comments and trailing commas via [`lua-json5`](https://github.com/Joakker/lua-json5) |
-| **Workspace Management** ||||
-| | Project-Local Configs | ✅ | Automatic detection and merging with global config |
-| **Advanced** ||||
-| | Smart File-watching | ✅ | Smart updates with config file watching |
-| | Multi-instance | ✅ | All neovim instances stay in sync |
-| | Shutdown-delay | ✅ | Can run as systemd service with configure delay before stopping the hub |
-| | Lua Native MCP Servers | ✅ | Write once , use everywhere. Can write tools, resources, prompts directly in lua |
-| | Dev Mode | ✅ | Hot reload MCP servers on file changes for development |
+|----------|---------|---------|---------|
+| [**MCP Capabilities**](https://modelcontextprotocol.io/specification/2025-06-18/server) | | | |
+| | Tools & `listChanged` | ✅ | Execution, schema validation, real-time list updates |
+| | Resources & Templates | ✅ | Static resources, URI templates, `listChanged`, binary/image support |
+| | Prompts & `listChanged` | ✅ | Interactive argument collection, real-time list updates |
+| | Roots / Sampling | ❌ | Not yet supported |
+| **Transports & Auth** | | | |
+| | [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http) | ✅ | Primary transport for remote MCP servers |
+| | [SSE](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#backwards-compatibility) | ✅ | Automatic fallback transport for remote servers |
+| | [STDIO](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#stdio) | ✅ | Local MCP servers + external client bridge (`mcp-hub --stdio`) |
+| | [OAuth 2.0 + PKCE](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) | ✅ | Browser & manual callback flow with `0600` token storage |
+| | Custom Headers | ✅ | API keys and bearer tokens with `${}` / `${cmd:}` expansion |
+| **Chat Plugins** | | | |
+| | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | v18–v20 tools, server groups, `#{mcp:server:name}` context, `/mcp:` prompts, images |
+| | [Avante.nvim](https://github.com/yetone/avante.nvim) | ✅ | Tools, resources, templates, `/mcp:` slash commands |
+| | [CopilotChat.nvim](https://github.com/CopilotC-Nvim/CopilotChat.nvim) | ✅ | Tools & resources as native functions |
+| **Security & Workspaces** | | | |
+| | Paired Local Auth | ✅ | Loopback-only (`127.0.0.1`) with role-separated `0600` bearer tokens |
+| | Project-Local Workspaces | ✅ | Opt-in (`workspace.enabled = true`) with interactive SHA-256 file review |
+| | Fine-Grained Auto-Approve | ✅ | Global (`ga`), per-server/tool (`a`), or custom Lua policy function |
+| **Configuration & UI** | | | |
+| | Universal `${}` & VS Code | ✅ | `mcpServers` & `servers`, `${env:}`, `${cmd:}`, `${input:}`, JSON5 via `lua-json5` |
+| | Marketplace | ✅ | Browse, filter, and live-search verified servers with guided setup |
+| | Logs & Diagnostics | ✅ | 3-tab view (Hub Logs, Plugin Logs, Issues) with search & filtering |
+| | Native Lua Servers & Dev Mode | ✅ | Built-in `neovim`/`mcphub` servers, custom Lua API, hot reload on file changes |
+
+---
 
 ## 🎥 Demos
 
 <div align="center">
-<h4>MCP Hub + <a href="https://github.com/olimorris/codecompanion.nvim">CodeCompanion</a> + Github </h4>
+<h4>MCP Hub + <a href="https://github.com/olimorris/codecompanion.nvim">CodeCompanion</a> + GitHub</h4>
 <p>
 <video muted controls src="https://github.com/user-attachments/assets/1a10ad50-5832-4627-bcc3-be49e7941105"></video>
 </p>
 </div>
 
-
 <div align="center">
+<h4>MCP Hub + <a href="https://github.com/yetone/avante.nvim">Avante</a> + Figma</h4>
 <p>
-<h4>MCP Hub + <a href="https://github.com/yetone/avante.nvim">Avante</a> + Figma </h4>
 <video controls muted src="https://github.com/user-attachments/assets/e33fb5c3-7dbd-40b2-bec5-471a465c7f4d"></video>
 </p>
 </div>
 
+---
 
+## 📚 Documentation & Help
 
-## 🚀 Getting Started
+- **Full Docs**: [ravitemer.github.io/mcphub.nvim](https://ravitemer.github.io/mcphub.nvim/) (also bundled offline via `:help mcphub.nvim`)
+- **Troubleshooting**: [Troubleshooting Guide](https://ravitemer.github.io/mcphub.nvim/other/troubleshooting)
+- **Community**: [Discord Server](https://discord.gg/NTqfxXsNuN) · [GitHub Discussions](https://github.com/ravitemer/mcphub.nvim/discussions)
+- **Security**: Please report vulnerabilities privately via [SECURITY.md](SECURITY.md)
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Visit our [documentation site](https://ravitemer.github.io/mcphub.nvim/) for detailed guides and examples
+---
 
-## 👋 Get Help
+## 💜 Sponsors
 
-- Check out the [Troubleshooting guide](https://ravitemer.github.io/mcphub.nvim/troubleshooting)
-- Join our [Discord server](https://discord.gg/NTqfxXsNuN) for discussions, help, and updates
+MCP Hub is free, open-source software built and maintained for the Neovim community. If MCP Hub saves you time, consider [sponsoring on GitHub](https://github.com/sponsors/ravitemer) — corporate sponsorship slots (README + documentation sidebar) are open!
 
-## :gift: Contributing
+<!-- sponsors -->
+<p align="center">
+  <a href="https://github.com/protivinsky"><img src="https://github.com/protivinsky.png" width="50px" alt="Tomas Protivinsky" /></a>
+  <a href="https://github.com/CryogenicPlanet"><img src="https://github.com/CryogenicPlanet.png" width="50px" alt="CryogenicPlanet" /></a>
+  <a href="https://github.com/olimorris"><img src="https://github.com/olimorris.png" width="50px" alt="Oli Morris" /></a>
+  <a href="https://github.com/supermemoryai"><img src="https://github.com/supermemoryai.png" width="50px" alt="Super Memory" /></a>
+  <a href="https://github.com/yingmanwumen"><img src="https://github.com/yingmanwumen.png" width="50px" alt="yingmanwumen" /></a>
+  <a href="https://github.com/yetone"><img src="https://github.com/yetone.png" width="50px" alt="Yetone" /></a>
+  <a href="https://github.com/omarcresp"><img src="https://github.com/omarcresp.png" width="50px" alt="omarcresp" /></a>
+  <a href="https://github.com/petermoser"><img src="https://github.com/petermoser.png" width="50px" alt="petermoser" /></a>
+  <a href="https://github.com/watsy0007"><img src="https://github.com/watsy0007.png" width="50px" alt="watsy0007" /></a>
+  <a href="https://github.com/kohane27"><img src="https://github.com/kohane27.png" width="50px" alt="kohane27" /></a>
+  <a href="https://github.com/copleykj"><img src="https://github.com/copleykj.png" width="50px" alt="Kelly Copley" /></a>
+  <a href="https://github.com/nom-social"><img src="https://github.com/nom-social.png" width="50px" alt="Nom Social" /></a>
+  <a href="https://github.com/serranomorante"><img src="https://github.com/serranomorante.png" width="50px" alt="Patricio Serrano" /></a>
+  <a href="https://github.com/gwenwindflower"><img src="https://github.com/gwenwindflower.png" width="50px" alt="winnie" /></a>
+</p>
+<!-- sponsors -->
 
-Please read the [CONTRIBUTING.md](CONTRIBUTING.md) guide.
-
-## 🚧 TODO
-
-- [x] Neovim MCP Server (kind of) with better editing, diffs, terminal integration etc (Ideas are welcome)
-- [x] Enhanced help view with comprehensive documentation
-- [x] MCP Resources as variables in chat plugins
-- [x] MCP Prompts as slash commands in chat plugins
-- [x] Enable LLM to start and stop MCP Servers dynamically
-- [x] Support SSE transport
-- [x] Support /slash_commands in avante
-- [x] Support streamable-http transport
-- [x] Support OAuth
-- [x] Add types
-- [x] Better Docs 
-- [ ] Add tests
-- [ ] Support #variables in avante
-
+<p align="center">
+  <b>Past Sponsors & Special Thanks:</b>
+</p>
+<p align="center">
+  <a href="https://www.warp.dev" target="_blank"><img src="https://github.com/user-attachments/assets/fae9c70d-51de-43fa-af65-c82228ba67f9" height="50px" alt="Warp logo" /></a>
+  &nbsp;&nbsp;
+  <a href="https://dub.sh/composio-mcp" target="_blank"><img src="https://ravitemer.github.io/mcphub.nvim/sponsors/composio-logo.png" height="50px" alt="Composio logo" /></a>
+  &nbsp;&nbsp;
+  <a href="https://vapi.ai" target="_blank"><img src="https://github.com/user-attachments/assets/32b4d458-b2d1-484d-b096-dfb083b44c2c" height="50px" alt="Vapi logo" /></a>
+</p>
 
 ## 👏 Acknowledgements
 
-Thanks to:
-
 - [nui.nvim](https://github.com/MunifTanjim/nui.nvim) for inspiring our text highlighting utilities
-- [ravitemer/mcp-registry](https://github.com/ravitemer/mcp-registry) for providing the marketplace api
-
+- [ravitemer/mcp-registry](https://github.com/ravitemer/mcp-registry) for providing the marketplace registry

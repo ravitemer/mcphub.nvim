@@ -67,18 +67,29 @@ local TIMEOUT = 5 -- seconds
 
 local function extract_params(uri, template)
     local params = {}
-
-    -- Convert template into pattern with url-encoded char support
-    local pattern = template:gsub("{([^}]+)}", "([^/]+)")
-
-    -- Get param names from template
     local names = {}
-    for name in template:gmatch("{([^}]+)}") do
+    local pattern_parts = {}
+    local pos = 1
+
+    -- Escape literal template segments with vim.pesc so '-', '.', etc. match literally
+    while pos <= #template do
+        local s, e, name = template:find("{([^}]+)}", pos)
+        if not s then
+            table.insert(pattern_parts, vim.pesc(template:sub(pos)))
+            break
+        end
+        if s > pos then
+            table.insert(pattern_parts, vim.pesc(template:sub(pos, s - 1)))
+        end
         table.insert(names, name)
+        table.insert(pattern_parts, "([^/]+)")
+        pos = e + 1
     end
 
+    local pattern = "^" .. table.concat(pattern_parts) .. "$"
+
     -- Match URI against pattern
-    local values = { uri:match("^" .. pattern .. "$") }
+    local values = { uri:match(pattern) }
     if #values == 0 then
         return nil
     end
@@ -100,7 +111,7 @@ function NativeServer:find_matching_resource(uri)
     -- Check direct resources first
     for _, resource in ipairs(self.capabilities.resources) do
         if resource.uri == uri then
-            log.debug(string.format("Matched uri"))
+            log.debug(string.format("Matched uri '%s'", uri))
             return resource, {}
         end
     end
@@ -133,11 +144,7 @@ function NativeServer:new(def)
         return
     end
 
-    log.debug({
-        code = "NATIVE_SERVER_INIT",
-        message = "Creating new native server",
-        data = { name = def.name, capabilities = def.capabilities },
-    })
+    log.debug(string.format("Initialized native server '%s'", def.name))
 
     local instance = {
         name = def.name,
@@ -243,7 +250,7 @@ function NativeServer:get_prompt(name, arguments, opts)
     -- Execute tool with req/res
     local ok, result = pcall(prompt.handler, req, res)
     if not ok then
-        log.warn(string.format("Tool execution failed: %s", result))
+        log.warn(string.format("Prompt execution failed: %s", result))
         return res:error(result)
     end
 
@@ -254,13 +261,12 @@ function NativeServer:get_prompt(name, arguments, opts)
     -- If native_server:get_prompt is a synchronous call but the handler didn't return anything or is running asynchronously given the res:send() arch
     -- Wait for the handler to finish until TIMEOUT as if the user didn't call res:send() this will never finish
     -- The only place the nativeserver is called synchronously is while a chat resolving  prompt
-    local start_time = os.time()
     if not opts.callback then
-        while not got_prompt do
-            vim.wait(500)
-            if os.time() - start_time > TIMEOUT then
-                return output_handler(nil, "Prompt access timed out")
-            end
+        local done = vim.wait(TIMEOUT * 1000, function()
+            return got_prompt
+        end, 10)
+        if not done then
+            return output_handler(nil, "Prompt access timed out")
         end
         return prompt_result, prompt_error
     end
@@ -337,13 +343,12 @@ function NativeServer:call_tool(name, arguments, opts)
     -- -- If native_server:call_tool is a synchronous call but the handler didn't return anything or is running asynchronously given the res:send() arch
     -- -- Wait for the handler to finish until TIMEOUT as if the user didn't call res:send() this will never finish
     -- -- The only place the nativeserver is called synchronously is while a chat resolving #resource variable in the chat when submitted
-    local start_time = os.time()
     if not opts.callback then
-        while not tool_finished do
-            vim.wait(500)
-            if os.time() - start_time > TIMEOUT then
-                return output_handler(nil, "Tool execution timed out")
-            end
+        local done = vim.wait(TIMEOUT * 1000, function()
+            return tool_finished
+        end, 10)
+        if not done then
+            return output_handler(nil, "Tool execution timed out")
         end
         return tool_result, tool_error
     end
@@ -416,13 +421,12 @@ function NativeServer:access_resource(uri, opts)
     -- call_resource will be called synchronously when chat is trying to resolve #resourcevariable(that we populated dynamically based on available servers) when chat:submit(),
     -- If native_server:call_resource is a synchronous call but the handler didn't return anything or is running asynchronously given the res:send() arch
     -- Wait for the handler to finish until TIMEOUT as if the user didn't call res:send() this will never finish
-    local start_time = os.time()
     if not opts.callback then
-        while not resource_accessed do
-            vim.wait(500)
-            if (os.time() - start_time) > TIMEOUT then
-                return output_handler(nil, "Resource access timed out")
-            end
+        local done = vim.wait(TIMEOUT * 1000, function()
+            return resource_accessed
+        end, 10)
+        if not done then
+            return output_handler(nil, "Resource access timed out")
         end
         return resource_result, resource_error
     end

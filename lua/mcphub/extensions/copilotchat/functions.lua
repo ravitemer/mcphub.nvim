@@ -30,18 +30,19 @@ end
 local function create_function_name(server_name, item_name, opts)
     local safe_server = make_safe_name(server_name)
     local safe_item = make_safe_name(item_name)
-    local name = safe_server .. "_" .. safe_item
+    local full_name = safe_server .. "_" .. safe_item
 
     if opts and opts.add_mcp_prefix then
-        name = "mcp_" .. name
+        full_name = "mcp_" .. full_name
     end
 
-    -- Limit the name to 64 characters
-    if #name > 64 then
-        name = name:sub(1, 64)
+    -- Limit the name to 64 characters with a deterministic hash suffix to prevent collisions
+    if #full_name > 64 then
+        local hash = vim.fn.sha256(full_name):sub(1, 8)
+        return full_name:sub(1, 55) .. "_" .. hash
     end
 
-    return name
+    return full_name
 end
 
 -- Cleanup existing mcphub functions
@@ -75,7 +76,10 @@ function M.register(opts)
     end
 
     local async = require("plenary.async")
-    local chat_functions = require("CopilotChat.functions")
+    local cf_ok, chat_functions = pcall(require, "CopilotChat.functions")
+    if not cf_ok then
+        chat_functions = nil
+    end
     local shared = require("mcphub.extensions.shared")
 
     -- Cleanup existing mcphub functions
@@ -182,14 +186,25 @@ function M.register(opts)
                             --     end
                             -- end
 
-                            local res, err = call_tool(server_name, tool.name, input or {})
-                            if err then
-                                error(err)
+                            local res, err = call_tool(server_name, tool.name, params.arguments)
+                            if err or not res then
+                                error(tostring(err or "No response from tool call"))
+                            end
+                            if res.error then
+                                error(tostring(res.error))
                             end
 
-                            res = res or {}
                             local result_data = res.result or {}
                             local content = result_data.content or {}
+                            if result_data.isError then
+                                local err_parts = {}
+                                for _, message in ipairs(content) do
+                                    if message.type == "text" and message.text then
+                                        table.insert(err_parts, message.text)
+                                    end
+                                end
+                                error(#err_parts > 0 and table.concat(err_parts, "\n") or "MCP tool returned an error")
+                            end
                             local out = {}
 
                             for _, message in ipairs(content) do
@@ -237,11 +252,13 @@ function M.register(opts)
                         description = resource.description or "No description provided",
                         resolve = function()
                             local res, err = access_resource(server_name, resource.uri)
-                            if err then
-                                error(err)
+                            if err or not res then
+                                error(tostring(err or "No response from accessing resource"))
+                            end
+                            if res.error then
+                                error(tostring(res.error))
                             end
 
-                            res = res or {}
                             local result_data = res.result or {}
                             local content = result_data.contents or {}
                             local out = {}
@@ -277,13 +294,18 @@ function M.register(opts)
                         group = safe_server_name,
                         description = template.description or "No description provided",
                         resolve = function(input)
+                            if not (chat_functions and type(chat_functions.uri_to_url) == "function") then
+                                error("CopilotChat.functions.uri_to_url is not available")
+                            end
                             local url = chat_functions.uri_to_url(template.uriTemplate, input or {})
                             local res, err = access_resource(server_name, url)
-                            if err then
-                                error(err)
+                            if err or not res then
+                                error(tostring(err or "No response from accessing resource"))
+                            end
+                            if res.error then
+                                error(tostring(res.error))
                             end
 
-                            res = res or {}
                             local result_data = res.result or {}
                             local content = result_data.contents or {}
                             local out = {}

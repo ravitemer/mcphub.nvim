@@ -54,7 +54,7 @@ end
 --- Track current cursor position
 function View:track_cursor()
     if self.ui.window and vim.api.nvim_win_is_valid(self.ui.window) then
-        self.cursor_pos = vim.api.nvim_win_get_cursor(0)
+        self.cursor_pos = vim.api.nvim_win_get_cursor(self.ui.window)
     end
 end
 
@@ -133,7 +133,7 @@ end
 --- Save cursor position before leaving
 function View:save_cursor_position()
     if self.ui.window and vim.api.nvim_win_is_valid(self.ui.window) then
-        self.ui.cursor_states[self.name] = vim.api.nvim_win_get_cursor(0)
+        self.ui.cursor_states[self.name] = vim.api.nvim_win_get_cursor(self.ui.window)
     end
 end
 
@@ -148,13 +148,13 @@ function View:restore_cursor_position()
     if saved_pos then
         -- Ensure position is valid
         local new_pos = { math.min(saved_pos[1], line_count), saved_pos[2] }
-        vim.api.nvim_win_set_cursor(0, new_pos)
+        vim.api.nvim_win_set_cursor(self.ui.window, new_pos)
     else
         -- Use initial position if no saved position
         local initial_line = self:get_initial_cursor_position()
         if initial_line then
             local new_pos = { math.min(initial_line, line_count), 2 }
-            vim.api.nvim_win_set_cursor(0, new_pos)
+            vim.api.nvim_win_set_cursor(self.ui.window, new_pos)
         end
     end
 end
@@ -189,13 +189,15 @@ end
 function View:after_leave()
     -- Clean up cursor tracking
     if self.cursor_group then
-        vim.api.nvim_del_augroup_by_name("MCPHub" .. self.name .. "Cursor")
+        pcall(vim.api.nvim_del_augroup_by_name, "MCPHub" .. self.name .. "Cursor")
         self.cursor_group = nil
     end
 
     -- Clear highlight
     if self.cursor_highlight then
-        vim.api.nvim_buf_del_extmark(self.ui.buffer, self.hover_ns, self.cursor_highlight)
+        if self.ui.buffer and vim.api.nvim_buf_is_valid(self.ui.buffer) then
+            pcall(vim.api.nvim_buf_del_extmark, self.ui.buffer, self.hover_ns, self.cursor_highlight)
+        end
         self.cursor_highlight = nil
     end
 
@@ -234,7 +236,10 @@ function View:handle_cursor_move()
     end
 
     -- Get current line
-    local cursor = vim.api.nvim_win_get_cursor(0)
+    if not (self.ui.window and vim.api.nvim_win_is_valid(self.ui.window)) then
+        return
+    end
+    local cursor = vim.api.nvim_win_get_cursor(self.ui.window)
     local line = cursor[1]
 
     -- Get line info
@@ -395,7 +400,7 @@ function View:render_footer()
     -- Get all keymaps
     local key_items = {}
 
-    -- Add view-specific keymaps first (only non-silent ones)
+    -- Add view-specific keymaps first (only non-silent ones) in deterministic order
     for key, map in pairs(self.keymaps or {}) do
         if not map.silent then
             table.insert(key_items, {
@@ -404,6 +409,12 @@ function View:render_footer()
             })
         end
     end
+    table.sort(key_items, function(a, b)
+        if a.desc ~= b.desc then
+            return (a.desc or "") < (b.desc or "")
+        end
+        return (a.key or "") < (b.key or "")
+    end)
 
     table.insert(key_items, {
         key = "r",
@@ -478,7 +489,7 @@ end
 
 --- Draw view content to buffer
 function View:draw()
-    if not self:open() then
+    if not self:open() or self.ui.current_view ~= self.name then
         return
     end
 
@@ -538,7 +549,6 @@ function View:draw()
     end
 
     -- Make buffer unmodifiable
-    vim.api.nvim_buf_set_option(buf, "wrap", true)
     vim.api.nvim_buf_set_option(buf, "modifiable", false)
 
     -- Restore cursor position after drawing

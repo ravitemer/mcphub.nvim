@@ -15,8 +15,8 @@ The express server provides several key endpoints:
 
 ### Prerequisites
 
-- Neovim 0.8.0+
-- Node.js 18.0+
+- Neovim 0.10.0+ (built with LuaJIT)
+- Node.js 22.0.0+
 - [lua-language-server](https://github.com/LuaLS/lua-language-server)
 - [stylua](https://github.com/JohnnyMorganz/StyLua)
 - [plenary.nvim](https://github.com/nvim-lua/plenary.nvim)
@@ -66,8 +66,8 @@ For effective development, use a tmux-based setup with multiple panes:
 
 1. Main editor pane with mcphub.nvim code
 2. Second pane showing real-time mcp-hub logs:
-```bash 
-tail -f ~/.mcp-hub/logs/mcp-hub.log
+```bash
+tail -f "${XDG_STATE_HOME:-$HOME/.local/state}/mcp-hub/logs/mcp-hub.log"
 ```
 3. Third pane watching mcphub.nvim plugin logs:
 ```bash

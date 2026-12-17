@@ -58,6 +58,12 @@ function M.multiline_input(title, content, on_save, opts)
         } or "",
     }
 
+    -- Neovim requires a border to render title/footer; fall back to rounded when
+    -- vim.o.winborder is unavailable, empty, or "none" (#246, preserving #238).
+    if vim.fn.exists("+winborder") == 0 or vim.o.winborder == "" or vim.o.winborder == "none" then
+        win_opts.border = "rounded"
+    end
+
     -- Override positioning if center is requested
     if opts.position == "center" then
         win_opts.relative = "editor"
@@ -92,15 +98,23 @@ function M.multiline_input(title, content, on_save, opts)
     end
 
     -- Set up autocmd for cursor movement and mode changes
-    local group = vim.api.nvim_create_augroup("MCPHubMultiLineInputCursor", { clear = true })
+    local group = vim.api.nvim_create_augroup("MCPHubMultiLineInputCursor" .. bufnr, { clear = true })
     vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "ModeChanged" }, {
         buffer = bufnr,
         group = group,
         callback = update_virtual_text,
     })
 
+    local finished = false
+    local function cleanup_group()
+        pcall(vim.api.nvim_del_augroup_by_id, group)
+    end
+
     -- Set buffer local mappings
     local function save_and_close()
+        if finished then
+            return
+        end
         local new_content = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
         new_content = vim.trim(new_content)
         if opts.validate then
@@ -109,6 +123,9 @@ function M.multiline_input(title, content, on_save, opts)
                 return
             end
         end
+        finished = true
+        cleanup_group()
+        vim.cmd("stopinsert")
         -- Close the window
         if vim.api.nvim_win_is_valid(win) then
             vim.api.nvim_win_close(win, true)
@@ -117,24 +134,36 @@ function M.multiline_input(title, content, on_save, opts)
         if vim.api.nvim_buf_is_valid(bufnr) then
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end
-        -- -- Call save callback if content changed
-        -- if content ~= new_content then
         on_save(new_content)
-        -- end
     end
 
-    local function close_window()
+    local function close_window(from_wipeout)
+        if finished then
+            return
+        end
+        finished = true
+        cleanup_group()
+        pcall(vim.cmd, "stopinsert")
         if vim.api.nvim_win_is_valid(win) then
-            vim.api.nvim_win_close(win, true)
+            pcall(vim.api.nvim_win_close, win, true)
         end
 
-        if vim.api.nvim_buf_is_valid(bufnr) then
-            vim.api.nvim_buf_delete(bufnr, { force = true })
+        if not from_wipeout and vim.api.nvim_buf_is_valid(bufnr) then
+            pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
         end
         if opts.on_cancel then
             opts.on_cancel()
         end
     end
+
+    vim.api.nvim_create_autocmd("BufWipeout", {
+        buffer = bufnr,
+        group = group,
+        once = true,
+        callback = function()
+            close_window(true)
+        end,
+    })
 
     -- Add mappings for normal mode
     local mappings = {
@@ -190,7 +219,7 @@ end
 
 function M.is_visual_mode()
     local mode = vim.fn.mode()
-    return mode == "v" or mode == "V" or mode == "^V"
+    return mode == "v" or mode == "V" or mode == "\22"
 end
 
 function M.get_selection(bufnr)
@@ -246,9 +275,10 @@ end
 
 ---Create a confirmation window with Yes/No/Cancel options
 ---@param message string | string[] | NuiLine[] Message to display
----@param opts? {relative_to_chat?: boolean, min_width?: number, max_width?: number}
----@return boolean, boolean -- (confirmed, cancelled)
-function M.confirm(message, opts)
+---@param opts? {relative_to_chat?: boolean, min_width?: number, max_width?: number, title?:string, labels?:table, default?:string, preview?:string[]}
+---@param on_choice? fun(confirmed:boolean, cancelled:boolean) For callers outside a Plenary coroutine
+---@return boolean?, boolean?
+function M.confirm(message, opts, on_choice)
     opts = opts or {}
 
     local result = async.wrap(function(callback)
@@ -256,26 +286,27 @@ function M.confirm(message, opts)
             return callback(false, true)
         end
 
-        -- Track active option (default to "yes")
-        local active_option = "yes"
+        local active_option = opts.default or "yes"
+        local labels = opts.labels or { yes = "Yes", no = "No", cancel = "Cancel" }
+        local order = { "yes", "no", "cancel" }
 
-        -- Function to create footer with current active state
         local function create_footer()
-            return {
-                { " ", Text.highlights.seamless_border },
-                {
-                    " Yes ",
-                    active_option == "yes" and Text.highlights.button_active or Text.highlights.button_inactive,
-                },
-                { " • ", Text.highlights.seamless_border },
-                { " No ", active_option == "no" and Text.highlights.button_active or Text.highlights.button_inactive },
-                { " • ", Text.highlights.seamless_border },
-                {
-                    " Cancel ",
-                    active_option == "cancel" and Text.highlights.button_active or Text.highlights.button_inactive,
-                },
-                { " ", Text.highlights.seamless_border },
-            }
+            local footer = {}
+            for i, option in ipairs(order) do
+                if i > 1 then
+                    table.insert(footer, { " • ", Text.highlights.seamless_border })
+                end
+                local active = active_option == option
+                local label = labels[option]
+                if opts.preview and active then
+                    label = "[" .. label .. "]"
+                end
+                table.insert(footer, {
+                    " " .. label .. " ",
+                    active and Text.highlights.button_active or Text.highlights.button_inactive,
+                })
+            end
+            return footer
         end
 
         -- Function to update footer
@@ -330,6 +361,15 @@ function M.confirm(message, opts)
         local width = math.max(min_width, math.min(max_width, content_width + 8))
         local height = math.min(#lines + 3, math.floor(vim.o.lines * 0.6)) -- +3 for padding and title
 
+        if opts.preview then
+            width = math.min(max_width, vim.o.columns - 4)
+            height = math.min(math.max(10, #lines + #opts.preview + 3), math.floor(vim.o.lines * 0.82))
+            if width < 38 or height < 8 then
+                vim.notify("Expand Neovim to see the preview. No action taken.", vim.log.levels.WARN)
+                return callback(false, true)
+            end
+        end
+
         -- Determine positioning - top center of editor
         local win_opts = M.get_window_position(width, height)
 
@@ -366,18 +406,58 @@ function M.confirm(message, opts)
             line:render(bufnr, ns_id, i)
         end
 
+        if opts.preview then
+            -- Keep the file verbatim, including indentation and blank lines. Never
+            -- edit a project buffer, run a formatter, or process its modelines.
+            vim.bo[bufnr].modeline = false
+            vim.bo[bufnr].undolevels = -1
+            vim.bo[bufnr].bufhidden = "wipe"
+            vim.api.nvim_buf_set_lines(bufnr, -1, -1, false, opts.preview)
+            for index, line in ipairs(opts.preview) do
+                local start, last = line:find('^%s*"[^"]+"%s*:')
+                if start then
+                    vim.api.nvim_buf_add_highlight(
+                        bufnr,
+                        ns_id,
+                        Text.highlights.json_property,
+                        #lines + index - 1,
+                        start - 1,
+                        last - 1
+                    )
+                end
+            end
+        end
+
         -- Enhanced window options with better styling
         win_opts.style = "minimal"
-        win_opts.border = vim.o.winborder == "" and { "╭", "─", "╮", "│", "╯", "─", "╰", "│" } or nil
+        if vim.fn.exists("+winborder") == 0 or vim.o.winborder == "" or vim.o.winborder == "none" then
+            win_opts.border = { "╭", "─", "╮", "│", "╯", "─", "╰", "│" }
+        end
         win_opts.title_pos = "center"
         win_opts.title = {
-            { " MCPHUB Confirmation ", Text.highlights.header_btn },
+            { opts.title or " MCPHUB Confirmation ", Text.highlights.header_btn },
         }
+        if opts.preview then
+            win_opts.zindex = 220
+            win_opts.border = "rounded"
+        end
         win_opts.footer = create_footer()
         win_opts.footer_pos = "center"
 
         -- Create the window
         local win = vim.api.nvim_open_win(bufnr, true, win_opts)
+        if opts.preview then
+            vim.wo[win].conceallevel = 0
+            vim.wo[win].foldenable = false
+            vim.wo[win].foldcolumn = "2"
+            vim.wo[win].breakindent = true
+            if vim.fn.exists("+smoothscroll") == 1 then
+                vim.wo[win].smoothscroll = true
+            end
+            vim.wo[win].scrolloff = 0
+            vim.wo[win].sidescrolloff = 0
+            vim.api.nvim_win_set_cursor(win, { 1, 0 })
+        end
 
         -- Enhanced window styling
         vim.api.nvim_win_set_option(win, "wrap", true)
@@ -389,6 +469,7 @@ function M.confirm(message, opts)
         vim.api.nvim_buf_set_option(bufnr, "swapfile", false)
 
         local is_closed = false
+        local confirm_group = vim.api.nvim_create_augroup("MCPHubConfirm" .. bufnr, { clear = true })
 
         -- Enhanced close function with cleanup
         local function close_window(confirmed, cancelled)
@@ -396,6 +477,7 @@ function M.confirm(message, opts)
                 return
             end
             is_closed = true
+            pcall(vim.api.nvim_del_augroup_by_id, confirm_group)
 
             vim.schedule(function()
                 if vim.api.nvim_win_is_valid(win) then
@@ -448,18 +530,26 @@ function M.confirm(message, opts)
                 close_window(false, true)
             end,
             ["<CR>"] = execute_active_option, -- Execute the currently active option
-            -- Tab navigation
-            ["<Tab>"] = function()
-                if active_option == "yes" then
-                    active_option = "no"
-                elseif active_option == "no" then
-                    active_option = "cancel"
-                else
-                    active_option = "yes"
-                end
-                update_footer(win)
-            end,
         }
+
+        local function cycle(delta)
+            return function()
+                for i, option in ipairs(order) do
+                    if option == active_option then
+                        active_option = order[(i - 1 + delta) % #order + 1]
+                        update_footer(win)
+                        return
+                    end
+                end
+            end
+        end
+        keymaps["<Tab>"] = cycle(1)
+        keymaps["<S-Tab>"] = cycle(-1)
+        if opts.preview then
+            keymaps["<Left>"], keymaps["<Right>"] = cycle(-1), cycle(1)
+            keymaps["j"], keymaps["k"] = "gj", "gk"
+            keymaps["<Down>"], keymaps["<Up>"] = "gj", "gk"
+        end
 
         for key, handler in pairs(keymaps) do
             vim.keymap.set("n", key, handler, {
@@ -471,10 +561,9 @@ function M.confirm(message, opts)
         end
 
         -- Auto-close protection
-        local group = vim.api.nvim_create_augroup("MCPHubConfirm" .. bufnr, { clear = true })
         vim.api.nvim_create_autocmd({ "WinClosed", "BufWipeout" }, {
             buffer = bufnr,
-            group = group,
+            group = confirm_group,
             callback = function()
                 close_window(false, true)
             end,
@@ -488,6 +577,9 @@ function M.confirm(message, opts)
         vim.cmd("redraw")
     end, 1)
 
+    if on_choice then
+        return result(on_choice)
+    end
     return result()
 end
 
@@ -511,7 +603,7 @@ end
 ---@param server_name string Name of the server being authorized
 ---@param auth_url string Authorization URL
 function M.open_auth_popup(server_name, auth_url)
-    local width = 80 -- Wider to accommodate wrapped text
+    local width = math.min(80, math.max(1, vim.o.columns - 4))
 
     -- Create content using NuiLine for proper highlighting
     local info_lines = {
@@ -529,7 +621,7 @@ function M.open_auth_popup(server_name, auth_url)
         ),
         Text.pad_line(
             NuiLine():append(
-                string.format("(looks like 'http://localhost...?code=...&server_name=%s')", server_name),
+                string.format("(looks like 'http://localhost...?server_name=%s&code=...&state=...')", server_name),
                 Text.highlights.muted
             )
         ),
@@ -542,7 +634,7 @@ function M.open_auth_popup(server_name, auth_url)
         ),
     }
 
-    local info_height = #info_lines + 4
+    local info_height = math.max(1, math.min(#info_lines + math.ceil(#auth_url / width), vim.o.lines - 8))
     local input_height = 1
 
     -- Position at top center
@@ -579,6 +671,10 @@ function M.open_auth_popup(server_name, auth_url)
         style = "minimal",
         title = input_title,
     }
+    if vim.fn.exists("+winborder") == 0 or vim.o.winborder == "" or vim.o.winborder == "none" then
+        info_opts.border = "rounded"
+        input_opts.border = "rounded"
+    end
 
     -- Set info content with proper highlighting
     vim.api.nvim_buf_set_option(info_buf, "modifiable", true)
@@ -587,6 +683,10 @@ function M.open_auth_popup(server_name, auth_url)
     end
     vim.api.nvim_buf_set_option(info_buf, "modifiable", false)
     vim.api.nvim_buf_set_option(info_buf, "buftype", "nofile")
+    vim.api.nvim_buf_set_option(info_buf, "bufhidden", "wipe")
+    vim.api.nvim_buf_set_option(input_buf, "buftype", "nofile")
+    vim.api.nvim_buf_set_option(input_buf, "bufhidden", "wipe")
+    vim.api.nvim_buf_set_option(input_buf, "swapfile", false)
 
     -- Create windows
     local info_win = vim.api.nvim_open_win(info_buf, true, info_opts)
@@ -599,6 +699,9 @@ function M.open_auth_popup(server_name, auth_url)
     end
 
     local function update_virtual_text(text, hl)
+        if not vim.api.nvim_buf_is_valid(input_buf) then
+            return
+        end
         vim.api.nvim_buf_clear_namespace(input_buf, ns, 0, -1)
         pcall(vim.api.nvim_buf_set_extmark, input_buf, ns, 0, 0, {
             virt_text = { { text, hl } },
@@ -611,22 +714,31 @@ function M.open_auth_popup(server_name, auth_url)
     local current_win = info_win
 
     -- Setup autocmd to close both windows
-    local function close_windows()
+    local update_handler = "MCPHubAuthPopup" .. server_name
+    local auth_group = vim.api.nvim_create_augroup(update_handler, { clear = true })
+    local closed = false
+    local function close_windows(wiped_buf)
+        if closed then
+            return
+        end
+        closed = true
+        pcall(vim.cmd, "stopinsert")
+        pcall(vim.api.nvim_del_augroup_by_id, auth_group)
         if vim.api.nvim_win_is_valid(info_win) then
-            vim.api.nvim_win_close(info_win, true)
+            pcall(vim.api.nvim_win_close, info_win, true)
         end
         if vim.api.nvim_win_is_valid(input_win) then
-            vim.api.nvim_win_close(input_win, true)
+            pcall(vim.api.nvim_win_close, input_win, true)
         end
 
-        if vim.api.nvim_buf_is_valid(info_buf) then
-            vim.api.nvim_buf_delete(info_buf, { force = true })
+        if wiped_buf ~= info_buf and vim.api.nvim_buf_is_valid(info_buf) then
+            pcall(vim.api.nvim_buf_delete, info_buf, { force = true })
         end
-        if vim.api.nvim_buf_is_valid(input_buf) then
-            vim.api.nvim_buf_delete(input_buf, { force = true })
+        if wiped_buf ~= input_buf and vim.api.nvim_buf_is_valid(input_buf) then
+            pcall(vim.api.nvim_buf_delete, input_buf, { force = true })
         end
         -- Return focus to MCPHub window
-        if State.ui_instance and State.ui_instance.window then
+        if State.ui_instance and State.ui_instance.window and vim.api.nvim_win_is_valid(State.ui_instance.window) then
             vim.api.nvim_set_current_win(State.ui_instance.window)
         end
     end
@@ -648,28 +760,26 @@ function M.open_auth_popup(server_name, auth_url)
             return false, "Invalid URL format"
         end
 
-        -- Check for required parameters
-        if not url:match("code=[^&]+") then
-            return false,
-                "Missing 'code' parameter. The redirect url should look like 'http://localhost?code=...&server_name=...'."
+        if not url:match("[?&]state=[^&]+") or not url:match("[?&]server_name=[^&]+") then
+            return false, "Paste the complete redirect URL, including server_name and state."
         end
-        if not url:match("server_name=[^&]+") then
-            return false,
-                "Missing 'server_name' parameter. The redirect url should look like 'http://localhost?code=...&server_name=...'."
+        if not url:match("[?&]code=[^&]+") and not url:match("[?&]error=[^&]+") then
+            return false, "The redirect URL is missing the authorization result."
         end
 
         return true
     end
 
     -- Set up auto-close on server update
-    local update_handler = "MCPHubAuthPopup" .. server_name
-    vim.api.nvim_create_augroup(update_handler, { clear = true })
     vim.api.nvim_create_autocmd("User", {
         pattern = "MCPHubServersUpdated",
-        group = update_handler,
+        group = auth_group,
         callback = function()
-            local server = State.hub_instance:get_server(server_name)
-            if server and server.status ~= constants.ConnectionStatus.UNAUTHORIZED then
+            local server = State.hub_instance and State.hub_instance:get_server(server_name)
+            if
+                server
+                and (server.status ~= constants.ConnectionStatus.UNAUTHORIZED or server.authorizationUrl ~= auth_url)
+            then
                 close_windows()
                 return true
             end
@@ -678,6 +788,10 @@ function M.open_auth_popup(server_name, auth_url)
 
     -- Handle input
     local function handle_submit()
+        if not State.hub_instance then
+            vim.notify("MCP Hub is not available", vim.log.levels.ERROR)
+            return
+        end
         local lines = vim.api.nvim_buf_get_lines(input_buf, 0, -1, false)
         local url = vim.trim(table.concat(lines, "\n"))
 
@@ -704,12 +818,12 @@ function M.open_auth_popup(server_name, auth_url)
         update_virtual_text("Validating callback URL...", Text.highlights.info)
         State.hub_instance:handle_oauth_callback(url, function(response, err)
             if err then
-                vim.notify("OAuth callback failed: " .. err, vim.log.levels.ERROR)
+                vim.notify("Authorization failed. Check the redirect URL or try again.", vim.log.levels.ERROR)
             else
-                vim.notify(response.message, vim.log.levels.INFO)
+                vim.notify((response and response.message) or "Authorization successful.", vim.log.levels.INFO)
             end
             update_input_title(input_title, Text.highlights.info)
-            update_virtual_text("Press <Cr> to submit", Text.highlights.comment)
+            update_virtual_text("Press <Cr> to submit", Text.highlights.muted)
         end)
     end
 
@@ -724,7 +838,9 @@ function M.open_auth_popup(server_name, auth_url)
 
         for key, handler in pairs(keymaps) do
             vim.keymap.set("n", key, handler, { buffer = buf, nowait = true })
-            vim.keymap.set("i", key, handler, { buffer = buf, nowait = true })
+            if key ~= "q" then
+                vim.keymap.set("i", key, handler, { buffer = buf, nowait = true })
+            end
         end
     end
 
@@ -735,7 +851,9 @@ function M.open_auth_popup(server_name, auth_url)
     for _, buf in ipairs({ info_buf, input_buf }) do
         vim.api.nvim_create_autocmd("BufWipeout", {
             buffer = buf,
-            callback = close_windows,
+            callback = function()
+                close_windows(buf)
+            end,
             once = true,
         })
     end

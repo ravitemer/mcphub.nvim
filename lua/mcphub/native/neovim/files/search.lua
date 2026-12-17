@@ -4,7 +4,7 @@ local scan = require("plenary.scandir")
 
 -- Get file info utility
 local function get_file_info(path)
-    local fullpath = vim.fn.expand(path)
+    local fullpath = vim.fn.fnamemodify(path, ":p")
     local stat = vim.loop.fs_stat(fullpath)
     if not stat then
         return nil, "File not found: " .. path
@@ -55,9 +55,9 @@ local search_tools = {
             local path = Path:new(params.path or "."):absolute()
             local pattern = params.pattern
 
-            -- Build glob pattern
+            -- Build glob pattern (recursive defaults to true per inputSchema)
             local glob = vim.fn.fnamemodify(path, ":p")
-            if params.recursive then
+            if params.recursive ~= false then
                 glob = glob .. "**/"
             end
             glob = glob .. pattern
@@ -105,10 +105,10 @@ local search_tools = {
         handler = function(req, res)
             local params = req.params
             local path = Path:new(params.path or "."):absolute()
-            local depth = nil
+            local depth = 1
             local hidden = false
             local respect_gitignore = true
-            local include_dirs = false
+            local include_dirs = true
             local scan_opts = {
                 hidden = hidden,
                 depth = depth,

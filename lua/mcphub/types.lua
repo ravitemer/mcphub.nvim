@@ -103,7 +103,8 @@
 ---@field maxTotalTimeout? number
 
 ---@class MCPHub.JobContext
----@field cwd string -- Current working directory for the job
+---@field cwd string -- Editor or approved workspace directory exposed as ${CWD}
+---@field hub_cwd string? -- Working directory for spawning the mcp-hub process (fixed private dir in global mode)
 ---@field port number -- Port to connect to the MCP server
 ---@field config_files string[] -- List of configuration files used to start the Hub including the project config and global
 ---@field is_workspace_mode boolean -- Whether the job is running in workspace mode

@@ -49,7 +49,7 @@ function ConfigView:before_enter()
                 if #self.config_files > 0 then
                     local current_file = self.config_files[self.current_tab_index]
                     self.ui:toggle()
-                    vim.cmd("edit " .. current_file)
+                    vim.cmd("edit " .. vim.fn.fnameescape(current_file))
                 else
                     vim.notify("No configuration file available", vim.log.levels.ERROR)
                 end
@@ -94,6 +94,13 @@ function ConfigView:render()
     local lines = self:render_header(false)
 
     if #self.config_files == 0 then
+        if require("mcphub.state").config.server_url then
+            table.insert(
+                lines,
+                Text.pad_line(NuiLine():append("Edit configuration on the remote hub host.", Text.highlights.muted))
+            )
+            return lines
+        end
         -- No config files available
         table.insert(lines, Text.pad_line(NuiLine():append("No configuration files available", Text.highlights.warn)))
         return lines

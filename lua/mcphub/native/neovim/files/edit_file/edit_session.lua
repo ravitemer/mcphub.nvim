@@ -84,7 +84,11 @@ function EditSession:get_file_content(path, bufnr)
 
     local file_path = Path:new(path)
     if file_path:exists() and file_path:is_file() then
-        return file_path:read()
+        local content = file_path:read()
+        if type(content) == "string" then
+            return content:gsub("\r\n", "\n")
+        end
+        return content
     end
     return ""
 end
@@ -105,12 +109,13 @@ function EditSession:start(options)
     local parsed_blocks = {}
     --- Needed to avoid parsing error when the file content has markers
     if is_replacing_entire_file then
+        local normalized_replace = options.replace_file_content:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\n$", "")
         table.insert(parsed_blocks, {
             block_id = "Block 1",
             search_content = "",
             search_lines = {},
-            replace_content = options.replace_file_content,
-            replace_lines = vim.split(options.replace_file_content, "\n", { plain = true, trimempty = true }),
+            replace_content = normalized_replace,
+            replace_lines = vim.split(normalized_replace, "\n", { plain = true }),
         }--[[@as ParsedBlock]])
     else
         local _parsed_blocks, parse_error = self.parser:parse(self.diff_content)

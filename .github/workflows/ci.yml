@@ -4,51 +4,246 @@ on:
   push:
     branches:
       - main
-  pull_request: ~
+      - "release/*"
+      - "phase-1*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  tests:
+  unit-tests:
+    name: MiniTest (${{ matrix.os }}, Neovim ${{ matrix.nvim }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            nvim: v0.10.4
+            asset: nvim-linux-x86_64.tar.gz
+          - os: ubuntu-latest
+            nvim: v0.11.5
+            asset: nvim-linux-x86_64.tar.gz
+          - os: ubuntu-latest
+            nvim: nightly
+            asset: nvim-linux-x86_64.tar.gz
+            experimental: true
+          - os: macos-latest
+            nvim: v0.11.5
+            asset: nvim-macos-arm64.tar.gz
+          - os: windows-latest
+            nvim: v0.10.4
+            asset: nvim-win64.zip
+          - os: windows-latest
+            nvim: v0.11.5
+            asset: nvim-win64.zip
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Neovim (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _neovim
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/${{ matrix.nvim }}/${{ matrix.asset }}" \
+            | tar -xzf - --strip-components=1 -C "${PWD}/_neovim"
+          echo "${PWD}/_neovim/bin" >> "$GITHUB_PATH"
+
+      - name: Install Neovim (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $url = "https://github.com/neovim/neovim/releases/download/${{ matrix.nvim }}/${{ matrix.asset }}"
+          Invoke-WebRequest -Uri $url -OutFile nvim.zip
+          Expand-Archive -Path nvim.zip -DestinationPath _neovim_raw -Force
+          $inner = Get-ChildItem _neovim_raw | Select-Object -First 1
+          Move-Item $inner.FullName _neovim
+          Add-Content -Path $env:GITHUB_PATH -Value "$PWD\_neovim\bin"
+
+      - name: Fetch test dependencies (plenary.nvim & mini.nvim)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p deps
+          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git deps/plenary.nvim
+          git clone --depth 1 https://github.com/echasnovski/mini.nvim.git deps/mini.nvim
+
+      - name: Run MiniTest suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          nvim --version | head -n 2
+          nvim --headless --noplugin -i NONE -u ./scripts/minimal_init.lua -c "lua MiniTest.run()"
+
+  bundled-installer-smoke:
+    name: Bundled installer smoke (${{ matrix.os }}, Node 22)
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            url: https://github.com/neovim/neovim/releases/download/nightly/nvim-linux-x86_64.tar.gz
-          - os: ubuntu-latest
-            url: https://github.com/neovim/neovim/releases/download/v0.11.0/nvim-linux-x86_64.tar.gz
-          - os: ubuntu-latest
-            url: https://github.com/neovim/neovim/releases/download/v0.10.0/nvim-linux64.tar.gz
-
+            nvim: v0.11.5
+            asset: nvim-linux-x86_64.tar.gz
+          - os: windows-latest
+            nvim: v0.11.5
+            asset: nvim-win64.zip
     steps:
-      - name: Checkout 🛎️
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - run: date +%F > todays-date
-
-      - name: Restore from todays cache 📂
-        uses: actions/cache@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
         with:
-          path: _neovim
-          key: ${{ runner.os }}-${{ matrix.url }}-${{ hashFiles('todays-date') }}
+          node-version: 22
 
-      - name: Prepare 🏗️
+      - name: Install Neovim (Linux)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          test -d _neovim || {
-            mkdir -p _neovim
-            curl -sL ${{ matrix.url }} | tar xzf - --strip-components=1 -C "${PWD}/_neovim"
-          }
-          mkdir -p ~/.local/share/nvim/site/pack/vendor/start
-          ln -s $(pwd) ~/.local/share/nvim/site/pack/vendor/start
+          set -euo pipefail
+          mkdir -p _neovim
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/${{ matrix.nvim }}/${{ matrix.asset }}" \
+            | tar -xzf - --strip-components=1 -C "${PWD}/_neovim"
+          echo "${PWD}/_neovim/bin" >> "$GITHUB_PATH"
 
-      - name: Run tests 🧪
+      - name: Install Neovim (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          export PATH="${PWD}/_neovim/bin:${PATH}"
-          export VIM="${PWD}/_neovim/share/nvim/runtime"
-          nvim --version
-          make test
+          $url = "https://github.com/neovim/neovim/releases/download/${{ matrix.nvim }}/${{ matrix.asset }}"
+          Invoke-WebRequest -Uri $url -OutFile nvim.zip
+          Expand-Archive -Path nvim.zip -DestinationPath _neovim_raw -Force
+          $inner = Get-ChildItem _neovim_raw | Select-Object -First 1
+          Move-Item $inner.FullName _neovim
+          Add-Content -Path $env:GITHUB_PATH -Value "$PWD\_neovim\bin"
 
+      - name: Exercise bundled_build.lua against local loopback npm registry
+        shell: bash
+        run: |
+          python3 - <<'EOF'
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          from pathlib import Path
+          import base64, hashlib, json, os, shutil, subprocess, tarfile, tempfile, threading
+
+          repo = Path.cwd()
+          work = Path(tempfile.mkdtemp(prefix="mcphub-bundle-ci-"))
+          try:
+              plugin = work / "plugin with spaces"
+              shutil.copytree(repo / "lua", plugin / "lua")
+              shutil.copytree(repo / "plugin", plugin / "plugin")
+              shutil.copy2(repo / "bundled_build.lua", plugin / "bundled_build.lua")
+
+              legacy = plugin / "bundled" / "mcp-hub"
+              legacy.mkdir(parents=True)
+              (legacy / "previous").write_text("keep")
+
+              pkg_src = work / "mock-pkg"
+              (pkg_src / "dist").mkdir(parents=True)
+              (pkg_src / "package.json").write_text(json.dumps({
+                  "name": "mcp-hub",
+                  "version": "5.0.0",
+                  "bin": {"mcp-hub": "dist/cli.js"},
+              }))
+              cli = pkg_src / "dist" / "cli.js"
+              cli.write_text("#!/usr/bin/env node\nconsole.log('local-auth-v1 5.0.0');\n")
+              if os.name != "nt":
+                  cli.chmod(0o755)
+
+              tgz_path = work / "mcp-hub-5.0.0.tgz"
+              with tarfile.open(tgz_path, "w:gz") as tf:
+                  tf.add(pkg_src / "package.json", arcname="package/package.json")
+                  tf.add(cli, arcname="package/dist/cli.js")
+              data = tgz_path.read_bytes()
+
+              packages = {}
+              class Handler(BaseHTTPRequestHandler):
+                  def log_message(self, *args): pass
+                  def do_GET(self):
+                      if self.path not in packages:
+                          self.send_error(404)
+                          return
+                      body = packages[self.path]
+                      self.send_response(200)
+                      self.send_header("Content-Type", "application/octet-stream" if self.path.endswith("tgz") else "application/json")
+                      self.send_header("Content-Length", str(len(body)))
+                      self.end_headers()
+                      self.wfile.write(body)
+
+              srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+              url = f"http://127.0.0.1:{srv.server_port}"
+              meta = {
+                  "name": "mcp-hub",
+                  "version": "5.0.0",
+                  "bin": {"mcp-hub": "dist/cli.js"},
+                  "dist": {
+                      "tarball": f"{url}/mcp-hub-5.0.0.tgz",
+                      "integrity": "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode(),
+                  },
+              }
+              packages["/mcp-hub"] = json.dumps({"name": "mcp-hub", "dist-tags": {"latest": "99.0.0"}, "versions": {"5.0.0": meta}}).encode()
+              packages["/mcp-hub-5.0.0.tgz"] = data
+              threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+              env = dict(os.environ,
+                         npm_config_registry=url + "/",
+                         npm_config_cache=str(work / "npm-cache"),
+                         npm_config_fetch_retries="0",
+                         npm_config_update_notifier="false")
+              cmd = ["nvim", "--headless", "-n", "--noplugin", "-i", "NONE", "-u", "NONE", "-l", str(plugin / "bundled_build.lua")]
+              try:
+                  p1 = subprocess.run(cmd, env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+                  print(p1.stdout)
+                  p1.check_returncode()
+                  assert "Installed and verified mcp-hub 5.0.0" in p1.stdout
+                  assert (legacy / "previous").read_text() == "keep"
+                  selector = (plugin / "bundled" / "current").read_text().strip()
+                  assert selector.startswith("mcp-hub-5.0.0-")
+              finally:
+                  srv.shutdown()
+                  srv.server_close()
+
+              p2 = subprocess.run(cmd, env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+              print(p2.stdout)
+              p2.check_returncode()
+              assert "Verified existing mcp-hub 5.0.0" in p2.stdout
+              print("PASS bundled_build.lua loopback install & offline reuse on", os.name)
+          finally:
+              shutil.rmtree(work, ignore_errors=True)
+          EOF
+
+  docs-and-format:
+    name: Helptags & StyLua check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify :helptags on doc/mcphub.txt
+        run: |
+          set -euo pipefail
+          mkdir -p _neovim
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/v0.11.5/nvim-linux-x86_64.tar.gz" \
+            | tar -xzf - --strip-components=1 -C "${PWD}/_neovim"
+          TMPDOC="$(mktemp -d)"
+          cp doc/mcphub.txt "$TMPDOC/"
+          ./_neovim/bin/nvim --headless -u NONE -i NONE -c "helptags $TMPDOC" -c "qa!"
+          test -s "$TMPDOC/tags"
+          echo "helptags OK ($(wc -l < "$TMPDOC/tags") tags)"
+          rm -rf "$TMPDOC"
+
+      - name: Check Lua formatting with StyLua
+        uses: JohnnyMorganz/stylua-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: latest
+          args: --check -f ./stylua.toml lua/ tests/ plugin/ scripts/

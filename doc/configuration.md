@@ -12,18 +12,21 @@ All options are optional with sensible defaults. See below for each option in de
     dependencies = {
         "nvim-lua/plenary.nvim",
     },
-    build = "npm install -g mcp-hub@latest",  -- Installs `mcp-hub` node binary globally
+    -- This example assumes the matching global mcp-hub package is already installed.
     config = function()
         require("mcphub").setup({
             --- `mcp-hub` binary related options-------------------
             config = vim.fn.expand("~/.config/mcphub/servers.json"), -- Absolute path to MCP Servers config file (will create if not exists)
             port = 37373, -- The port `mcp-hub` server listens to
-            shutdown_delay = 5 * 60 * 000, -- Delay in ms before shutting down the server when last instance closes (default: 5 minutes)
+            server_url = nil, -- Optional HTTPS URL of a separately managed remote hub
+            remote_auth_file = nil, -- Private gateway auth header file for editor requests
+            remote_client_auth_file = nil, -- Optional separate gateway auth header file for external clients
+            shutdown_delay = 5 * 60 * 1000, -- Delay in ms before shutting down the server when last instance closes (default: 5 minutes)
             use_bundled_binary = false, -- Use local `mcp-hub` binary (set this to true when using build = "bundled_build.lua")
-            mcp_request_timeout = 60000, --Max time allowed for a MCP tool or resource to execute in milliseconds, set longer for long running tasks
+            mcp_request_timeout = 60000, -- Max time allowed for a MCP tool or resource to execute in milliseconds, set longer for long running tasks
             global_env = {}, -- Global environment variables available to all MCP servers (can be a table or a function returning a table)
             workspace = {
-                enabled = true, -- Enable project-local configuration files
+                enabled = false, -- Opt in to discovering project files
                 look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" }, -- Files to look for when detecting project boundaries (VS Code format supported)
                 reload_on_dir_changed = true, -- Automatically switch hubs on DirChanged event
                 port_range = { min = 40000, max = 41000 }, -- Port range for generating unique workspace ports
@@ -35,8 +38,15 @@ All options are optional with sensible defaults. See below for each option in de
             auto_toggle_mcp_servers = true, -- Let LLMs start and stop MCP servers automatically
             extensions = {
                 avante = {
+                    enabled = true,
                     make_slash_commands = true, -- make /slash commands from MCP server prompts
-                }
+                },
+                copilotchat = {
+                    enabled = true,
+                    convert_tools_to_functions = true,
+                    convert_resources_to_functions = true,
+                    add_mcp_prefix = false,
+                },
             },
 
             --- Plugin specific options-------------------
@@ -71,11 +81,11 @@ All options are optional with sensible defaults. See below for each option in de
                     align = "center", -- "center", "top-left", "top-right", "bottom-left", "bottom-right", "top", "bottom", "left", "right"
                     relative = "editor",
                     zindex = 50,
-                    border = "rounded", -- "none", "single", "double", "rounded", "solid", "shadow"
+                    border = nil, -- When nil, uses vim.o.winborder (or "rounded" when unset)
                 },
-                wo = { -- window-scoped options (vim.wo)
-                    winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder",
-                },
+                wo = {}, -- window-scoped options (vim.wo), e.g. { winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder" }
+                use_nerd_fonts = true, -- Set to false to use plain Unicode/ASCII fallback icons
+                icons = nil, -- Optional table overriding individual icons
             },
             json_decode = nil, -- Custom JSON parser function (e.g., require('json5').parse for JSON5 support)
             on_ready = function(hub)
@@ -85,7 +95,7 @@ All options are optional with sensible defaults. See below for each option in de
                 -- Called on errors
             end,
             log = {
-                level = vim.log.levels.WARN,
+                level = vim.log.levels.ERROR,
                 to_file = false,
                 file_path = nil,
                 prefix = "MCPHub",
@@ -100,7 +110,7 @@ All options are optional with sensible defaults. See below for each option in de
 On calling `require("mcphub").setup()`, MCPHub.nvim starts the `mcp-hub` process with the given arguments. Internally the default command looks something like:
 
 ```bash
-mcp-hub --config ~/.config/mcphub/servers.json --port 37373 --auto-shutdown --shutdown-delay 600000 --watch
+mcp-hub --config ~/.config/mcphub/servers.json --port 37373 --auto-shutdown --shutdown-delay 300000 --watch
 ```
 
 We can configure how the `mcp-hub` process starts and stops as follows:
@@ -120,16 +130,41 @@ Default: `37373`
 The port number that the `mcp-hub`'s express server should listen on. MCPHub.nvim sends curl requests to `http://localhost:37373/` endpoint to manage MCP servers. We first check if `mcp-hub` is already running before trying to start a new one. 
 
 ### server_url
-    
-Default: `nil`
 
-By default, we send curl requests to `http://localhost:37373/` to manage MCP servers. However, in cases where you want to run `mcp-hub` on another machine in your local network or remotely you can override the endpoint by setting this to the server URL e.g `http://mydomain.com:customport` or `https://url_without_need_for_port.com`
+Default is `nil`. Leave it unset to run a local hub, including when your `servers.json` contains remote MCP servers.
+
+Set this only for a separately operated hub behind a trusted HTTPS gateway. If you previously used an HTTP URL, set up the gateway before switching. The plugin will stop on connection failure. It never starts a replacement local hub in this mode.
+
+```lua
+require("mcphub").setup({
+    server_url = "https://hub.example",
+    remote_auth_file = vim.fn.expand("~/.config/mcphub/gateway-editor.header"),
+    -- Optional, only for :MCPHubClientConfig
+    remote_client_auth_file = vim.fn.expand("~/.config/mcphub/gateway-client.header"),
+})
+```
+
+Use a trusted certificate and a URL without embedded credentials, query parameters or fragments. Redirects are disabled. External clients need the gateway at the HTTPS origin root. Check `:checkhealth mcphub` after connecting. Neovim needs curl and Plenary. The plugin skips local CLI startup, workspace detection and local server file edits. Manage configuration on the host. You can use tools and start or stop remote servers from the UI. Restart in Neovim reconnects the editor. The operator controls the service lifecycle.
+
+### remote_auth_file
+
+Use an absolute path to a private, user-owned, single-line file (0600 on Unix). Its contents are `Authorization: Bearer <gateway-editor-token>`. Obtain the token from the gateway operator. Keep it out of shared settings and version control. Never forward a local hub credential to a remote host.
+
+### remote_client_auth_file
+
+Optional separate file in the same format for the external MCP client role. Use a different token. The generated client settings include the file path only. A stdio client needs a matching CLI on the machine running the client.
+
+### Gateway requirements
+
+The operator keeps the hub listening on loopback (`127.0.0.1`) behind an authenticated HTTPS gateway (such as Caddy or Nginx). Authorize editor requests for `/api/*` and MCP clients only for `GET /mcp` and `POST /messages`. Reject unexpected origins. Replace incoming credentials with the corresponding current private header on the host (`<port>.header` for editors and `<port>.mcp.header` for clients in the hub's state directory under `mcp-hub/auth`). Set the upstream `Host` to the loopback address and port. Preserve query strings and stream events without buffering. Refresh the upstream credentials on hub restart. Keep secrets out of logs. The gateway is separately administered. Only grant access to people and apps you trust with those capabilities.
+
+Remote clients on another machine (such as VS Code or Cursor) can connect either via **Direct SSE** (`https://<your-gateway>/mcp` with `Authorization: Bearer <gateway-client-token>`, no local `mcp-hub` install required) or via the **Stdio Bridge** (`mcp-hub --stdio --server-url https://<your-gateway> --auth-file <path>`). Run `:MCPHubClientConfig` and press `<Tab>` to switch between both ready-to-copy snippets.
 
 ### shutdown_delay
 
-Default: `5 * 60 * 000` (5 minutes)
+Default: `5 * 60 * 1000` (5 minutes)
 
-Time in milliseconds to wait before shutting down the `mcp-hub` server when the last Neovim instance closes. The `mcp-hub` server stays up for 10 minutes after exiting neovim. On entering, MCPHub.nvim checks for the running server and connects to it. This makes the MCP servers readily available. You can set it to a longer time to keep `mcp-hub` running. 
+Time in milliseconds to wait before shutting down the `mcp-hub` server when the last Neovim instance closes. By default, the `mcp-hub` server stays up for 5 minutes after exiting Neovim. On re-entering, MCPHub.nvim checks for the running server and reconnects to it so your MCP servers stay readily available. You can set a longer duration to keep `mcp-hub` running between sessions.
 
 <p>
 <video src="https://github.com/user-attachments/assets/c3a93e22-0e0a-46ca-96c1-d060076abd59" controls> </video>
@@ -152,7 +187,9 @@ Maximum time allowed for a MCP tool or resource or prompt to execute in millisec
 
 Default: `nil`
 
-Internally `cmd` points to the `mcp-hub` binary. e.g for global installations it is `mcp-hub`. When `use_bundled_binary` is `true` it is `~/.local/share/nvim/lazy/mcphub.nvim/bundled/mcp-hub/node_modules/mcp-hub/dist/cli.js`. You can set this to something else so that MCPHub.nvim uses `cmd` and `cmdArgs` to start the `mcp-hub` server. You can clone the `mcp-hub` repo locally using `gh clone ravitemer/mcp-hub` and provide the path to the `cli.js` as shown below:
+With no overrides, MCPHub uses the global `mcp-hub` on your PATH or the verified local installation if `use_bundled_binary = true`. The bundled path can change after an upgrade. Let the plugin resolve it. Run `:checkhealth mcphub` to inspect the selection.
+
+To use a development checkout, specify `cmd` and `cmdArgs` as separate arguments. The same command runs for the version check and startup.
 
 ```lua
 require("mcphub").setup({
@@ -216,7 +253,7 @@ Default:
 ```lua
 {
     workspace = {
-        enabled = true,
+        enabled = false,
         look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" },
         reload_on_dir_changed = true,
         port_range = { min = 40000, max = 41000 },
@@ -225,7 +262,7 @@ Default:
 }
 ```
 
-Enables project-local configuration files. When enabled, MCP Hub automatically detects project boundaries and creates isolated hub instances with merged configurations (project overrides global).
+Project discovery is off by default. To keep using project files, set `workspace.enabled = true` in your existing setup. MCPHub shows the full file in its review popup before loading a new or changed version. Without approval, only the global configuration applies. See [Workspaces](/workspace) for the upgrade steps.
 
 - **`enabled`**: Master switch for workspace functionality
 - **`look_for`**: Files to search for when detecting project boundaries  
@@ -233,21 +270,7 @@ Enables project-local configuration files. When enabled, MCP Hub automatically d
 - **`port_range`**: Port range for generating unique workspace ports
 - **`get_port`**: Optional function returning custom port number. Called when generating ports to allow custom port assignment logic
 
-#### Custom Port Example
-
-```lua
-require("mcphub").setup({
-    workspace = {
-        get_port = function()
-            local project_name = vim.fn.fnamemodify(vim.fn.getcwd(), ":t")
-            if project_name == "critical-project" then
-                return 45000 -- Use fixed port for specific project
-            end
-            return nil -- Use default hash-based port generation
-        end
-    }
-})
-```
+Omit `get_port` to keep automatic allocation. If you supply it, return a distinct port number for each workspace.
 
 See [Workspace Guide](/workspace) for detailed usage examples.
 
@@ -333,9 +356,10 @@ For fine-grained control per server or tool, configure auto-approval using the `
 #### Auto-Approval Priority
 
 The system checks auto-approval in this order:
-1. **Function**: Custom `auto_approve` function (if provided)
-2. **Server-specific**: `autoApprove` field in server config
-3. **Default**: Show confirmation dialog
+1. **Function**: Custom `auto_approve` function (if provided). Its return value (`true`, `false`, or an error string) is authoritative — `servers.json` `autoApprove` will not override a custom function unless the function itself returns `params.is_auto_approved_in_server`.
+2. **Global toggle / boolean**: `vim.g.mcphub_auto_approve` (toggled with `ga` in the Hub UI) or boolean `auto_approve`.
+3. **Server-specific**: `autoApprove` field in server config.
+4. **Default**: Show confirmation dialog.
 
 ### auto_toggle_mcp_servers
 
@@ -357,18 +381,31 @@ Default:
     extensions = {
         avante = {
             enabled = true,
-            make_slash_commands = true
-        }
+            make_slash_commands = true,
+        },
+        copilotchat = {
+            enabled = true,
+            convert_tools_to_functions = true,
+            convert_resources_to_functions = true,
+            add_mcp_prefix = false,
+        },
     }
 }
 ```
 
-
 [Avante](https://github.com/yetone/avante.nvim) integration options:
+- `enabled`: Enable Avante integration
 - `make_slash_commands`: Convert MCP server prompts to slash commands in Avante chat
 - Please visit [Avante](/extensions/avante) for full integration documentation
 
-Also see [CodeCompanion](/extensions/codecompanion), [CopilotChat](/extensions/copilotchat) pages for detailed setup guides.
+[CopilotChat](https://github.com/CopilotC-Nvim/CopilotChat.nvim) integration options:
+- `enabled`: Enable CopilotChat integration
+- `convert_tools_to_functions`: Register MCP tools as CopilotChat functions
+- `convert_resources_to_functions`: Register MCP resources as CopilotChat functions
+- `add_mcp_prefix`: Prefix generated function names with `mcp_`
+- Please visit [CopilotChat](/extensions/copilotchat) for full integration documentation
+
+Also see [CodeCompanion](/extensions/codecompanion) (configured via CodeCompanion's `extensions` table) and [Lualine](/extensions/lualine) for detailed setup guides.
 
 
 
@@ -403,21 +440,22 @@ Default:
 {
     ui = {
         window = {
-            width = 0.85, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
-            height = 0.85, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
+            width = 0.8, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
+            height = 0.8, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
             align = "center", -- "center", "top-left", "top-right", "bottom-left", "bottom-right", "top", "bottom", "left", "right"
             border = nil, -- When nil, uses vim.o.winborder. Can be set to "none", "single", "double", "rounded", "solid", "shadow" to override
             relative = "editor",
             zindex = 50,
         },
-        wo = { -- window-scoped options (vim.wo)
-            winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder",
-        },
+        wo = {}, -- window-scoped options (vim.wo), e.g. { winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder" }
+        use_nerd_fonts = true, -- Set to false to use standard Unicode/ASCII symbols instead of Nerd Font glyphs
+        icons = nil, -- Optional table overriding individual icons (keys from mcphub.utils.text.icons)
     },
 }
 ```
 
 Controls the appearance and behavior of the MCPHub UI window:
+
 - `width`: Window width (0-1 for ratio, "50%" for percentage, or raw number)
 - `height`: Window height (same format as width)
 - `align`: Window alignment position. Options:
@@ -428,6 +466,8 @@ Controls the appearance and behavior of the MCPHub UI window:
 - `relative`: Window placement relative to ("editor", "win", or "cursor")
 - `zindex`: Window stacking order
 - `border`: Border style (defaults to `vim.o.winborder`). Can be set to "none", "single", "double", "rounded", "solid", "shadow" to override the global setting
+- `use_nerd_fonts`: Defaults to `true`. Set to `false` if your terminal font does not include Nerd Font / codicon glyphs; MCPHub will use plain Unicode/ASCII fallback symbols instead.
+- `icons`: Optional table mapping icon names (see `require("mcphub.utils.text").icons`) to custom strings, applied on top of either Nerd Font or plain fallback icons.
 
 ### on_ready
 
@@ -485,7 +525,7 @@ With this setup, your config files can include:
 Default:
 ```lua
 {
-    level = vim.log.levels.WARN,
+    level = vim.log.levels.ERROR,
     to_file = false,
     file_path = nil,
     prefix = "MCPHub"

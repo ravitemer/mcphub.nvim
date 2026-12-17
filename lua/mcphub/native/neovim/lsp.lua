@@ -15,6 +15,9 @@ mcphub.add_resource("neovim", {
         local bufnr = buf_info.bufnr
         local filepath = buf_info.filename
         local diagnostics = vim.diagnostic.get(bufnr)
+        if #diagnostics == 0 then
+            return res:text(string.format("No diagnostics found for: %s", filepath)):send()
+        end
         local text = string.format("Diagnostics for: %s\n%s\n", filepath, string.rep("-", 40))
         for _, diag in ipairs(diagnostics) do
             local severity = vim.diagnostic.severity[diag.severity] or "UNKNOWN"
@@ -52,6 +55,9 @@ mcphub.add_resource("neovim", {
     mimeType = "text/plain",
     handler = function(req, res)
         local diagnostics = lsp_utils.get_all_diagnostics()
+        if #diagnostics == 0 then
+            return res:text("No diagnostics found in workspace"):send()
+        end
         local text = "Workspace Diagnostics\n" .. string.rep("=", 40) .. "\n\n"
 
         -- Group diagnostics by buffer

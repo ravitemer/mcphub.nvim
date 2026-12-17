@@ -12,7 +12,9 @@ local SHUTDOWN_DELAY = 5 * 60 * 1000 -- 5 minutes
 ---@class MCPHub.Config
 local defaults = {
     port = 37373, -- Default port for MCP Hub
-    server_url = nil, -- In cases where mcp-hub is hosted somewhere, set this to the server URL e.g `http://mydomain.com:customport` or `https://url_without_need_for_port.com`
+    server_url = nil, -- HTTPS URL of a separately managed hub
+    remote_auth_file = nil, -- Private request header for its gateway
+    remote_client_auth_file = nil, -- Optional separate gateway header for external clients
     config = vim.fn.expand("~/.config/mcphub/servers.json"), -- Default config location
     shutdown_delay = SHUTDOWN_DELAY, -- Delay before shutting down the mcp-hub
     mcp_request_timeout = 60000, --Timeout for MCP requests in milliseconds, useful for long running tasks
@@ -78,6 +80,8 @@ local defaults = {
     ui = {
         window = {},
         wo = {},
+        use_nerd_fonts = true, -- Set to false to replace Nerd Font / codicon glyphs with plain Unicode symbols
+        icons = nil, -- Optional table of icon overrides (keys from mcphub.utils.text.icons)
     },
     ---@type MCPHub.Extensions.Config
     extensions = {
@@ -94,7 +98,7 @@ local defaults = {
     },
     ---@type MCPHub.WorkspaceConfig
     workspace = {
-        enabled = true, -- Enables workspace-specific hubs
+        enabled = false, -- Opt in to reviewing project-specific server definitions
         look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" }, -- Files to search for (in order)
         reload_on_dir_changed = true, -- Whether to listen to DirChanged events to reload workspace config
         port_range = { min = 40000, max = 41000 }, -- Port range for workspace hubs
@@ -119,6 +123,6 @@ return setmetatable(M, {
         if key == "setup" then
             return M.setup
         end
-        return rawget(M.config, key)
+        return rawget(M.config or defaults, key)
     end,
 })

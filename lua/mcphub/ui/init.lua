@@ -78,7 +78,7 @@ function UI:new(opts)
     }
     setmetatable(instance, self)
 
-    self.opts = vim.tbl_deep_extend("force", defaults, opts or {})
+    instance.opts = vim.tbl_deep_extend("force", defaults, opts or {})
 
     -- Initialize views
     instance:init_views()
@@ -88,6 +88,8 @@ function UI:new(opts)
         if instance.window and vim.api.nvim_win_is_valid(instance.window) then
             -- Check if we need to update
             local should_update = false
+            local only_log_update = false
+            local log_only_keys = { logs = true, plugin_logs = true, errors = true }
             local keys = {
                 "server_output",
                 "setup_state",
@@ -95,25 +97,30 @@ function UI:new(opts)
                 "marketplace_state",
                 "config_files_cache",
                 "logs",
+                "plugin_logs",
                 "errors",
             }
             for k, _ in pairs(changes) do
                 if vim.tbl_contains(keys, k) then
-                    --if connected then only update the logs view for logs updates
-                    if k == "logs" and State:is_connected() then
+                    if log_only_keys[k] and State:is_connected() then
                         if instance.current_view == "logs" then
-                            should_update = true
-                        else
-                            should_update = false
+                            only_log_update = true
                         end
                     else
                         should_update = true
+                        break
                     end
-                    break
                 end
             end
             if should_update then
                 instance:render()
+            elseif only_log_update then
+                local logs_view = instance.views.logs
+                if logs_view and logs_view.schedule_redraw then
+                    logs_view:schedule_redraw(changes)
+                else
+                    instance:render()
+                end
             end
         end
     end, { "ui", "server", "logs", "setup", "errors", "marketplace" })
@@ -179,7 +186,6 @@ function UI:create_buffer()
     vim.api.nvim_buf_set_option(self.buffer, "modifiable", false)
     vim.api.nvim_buf_set_option(self.buffer, "bufhidden", "wipe")
     vim.api.nvim_buf_set_option(self.buffer, "filetype", "mcphub")
-    vim.api.nvim_buf_set_option(self.buffer, "wrap", true)
 
     -- Set buffer mappings
     self:setup_keymaps()
@@ -194,12 +200,14 @@ function UI:calculate_window_dimensions()
     local min_height = 10
     local win_opts = self.opts.window
 
-    -- Calculate dimensions
+    -- Calculate dimensions clamped to editor bounds
+    local max_w = math.max(1, vim.o.columns - 2)
+    local max_h = math.max(1, vim.o.lines - 2)
     local width = parse_size(win_opts.width, vim.o.columns)
-    width = math.max(min_width, width)
+    width = math.min(max_w, math.max(math.min(min_width, max_w), width))
 
     local height = parse_size(win_opts.height, vim.o.lines)
-    height = math.max(min_height, height)
+    height = math.min(max_h, math.max(math.min(min_height, max_h), height))
 
     -- Calculate position based on alignment
     local row, col
@@ -241,8 +249,8 @@ function UI:calculate_window_dimensions()
     return {
         width = width,
         height = height,
-        row = row,
-        col = col,
+        row = math.max(0, math.min(row, math.max(0, vim.o.lines - height))),
+        col = math.max(0, math.min(col, math.max(0, vim.o.columns - width))),
     }
 end
 
@@ -284,6 +292,8 @@ function UI:create_window()
     -- Create floating window
     self.window = vim.api.nvim_open_win(self.buffer, true, self:get_window_config())
 
+    -- Default wrap = true before applying user overrides (self.opts.wo)
+    vim.api.nvim_set_option_value("wrap", true, { scope = "local", win = self.window })
     for k, v in pairs(self.opts.wo or {}) do
         vim.api.nvim_set_option_value(k, v, { scope = "local", win = self.window })
     end
@@ -357,7 +367,9 @@ function UI:restart()
             end
         end)
         vim.schedule(function()
-            self:switch_view("main")
+            if self.window and vim.api.nvim_win_is_valid(self.window) then
+                self:switch_view("main")
+            end
         end)
     else
         vim.notify("No hub instance available")
@@ -381,18 +393,34 @@ end
 
 --- Clean up resources
 function UI:cleanup()
-    if not (self.window and vim.api.nvim_win_is_valid(self.window)) then
+    local win_valid = self.window and vim.api.nvim_win_is_valid(self.window)
+    local buf_valid = self.buffer and vim.api.nvim_buf_is_valid(self.buffer)
+    if not win_valid and not buf_valid and not self.is_shown then
         return
+    end
+
+    if self.current_view and self.views[self.current_view] then
+        local current = self.views[self.current_view]
+        if self.is_shown then
+            pcall(current.before_leave, current)
+            pcall(current.after_leave, current)
+        end
+        if current.close_search_bar then
+            pcall(current.close_search_bar, current)
+        end
+        if current.stop_redraw_timer then
+            pcall(current.stop_redraw_timer, current)
+        end
     end
 
     -- Clean up buffer if it exists
     if self.buffer and vim.api.nvim_buf_is_valid(self.buffer) then
-        vim.api.nvim_buf_delete(self.buffer, { force = true })
+        pcall(vim.api.nvim_buf_delete, self.buffer, { force = true })
     end
 
     -- Close window if it exists
     if self.window and vim.api.nvim_win_is_valid(self.window) then
-        vim.api.nvim_win_close(self.window, true)
+        pcall(vim.api.nvim_win_close, self.window, true)
     end
     self.buffer = nil
     self.window = nil
@@ -448,6 +476,11 @@ end
 --- Render current view
 ---@private
 function UI:render()
+    local view = self.current_view and self.views[self.current_view]
+    if self.is_shown and view and view.is_searching and view:is_searching() then
+        view:draw()
+        return
+    end
     self:switch_view(self.current_view)
 end
 

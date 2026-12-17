@@ -148,17 +148,14 @@ function M.validate_server_config(name, config)
             }
         end
 
-        -- Try parsing URL
-        local ok, err = pcall(function()
-            vim.uri_from_fname(config.url)
-        end)
-        if not ok then
+        -- Validate HTTP(S) URL or deferred ${...} placeholder URL
+        if not config.url:find("${", 1, true) and not config.url:match("^https?://[^%s]+$") then
             return {
                 ok = false,
                 error = Error(
                     "VALIDATION",
                     Error.Types.SETUP.INVALID_CONFIG,
-                    string.format("Server '%s' has invalid url format: %s", name, err)
+                    string.format("Server '%s' has invalid url format: must start with http:// or https://", name)
                 ),
             }
         end
@@ -191,41 +188,12 @@ end
 ---@param ver_str string Version string to validate
 ---@return ValidationResult
 function M.validate_version(ver_str)
-    local major, minor, patch = ver_str:match("(%d+)%.(%d+)%.(%d+)")
-    if not major then
-        return {
-            ok = false,
-            error = Error("SETUP", Error.Types.SETUP.VERSION_MISMATCH, "Invalid version format", {
-                version = ver_str,
-            }),
-        }
+    if version.compatible(ver_str) then
+        return { ok = true }
     end
-
-    local current = {
-        major = tonumber(major),
-        minor = tonumber(minor),
-        patch = tonumber(patch),
-    }
-
-    local required = version.REQUIRED_NODE_VERSION
-    if current.major ~= required.major or current.minor < required.minor then
-        return {
-            ok = false,
-            error = Error(
-                "SETUP",
-                Error.Types.SETUP.VERSION_MISMATCH,
-                string.format("Incompatible mcp-hub version. Found %s, required %s", ver_str, required.string),
-                {
-                    found = ver_str,
-                    required = required.string,
-                    install_cmd = string.format("npm install -g mcp-hub@%s", required.string),
-                }
-            ),
-        }
-    end
-
     return {
-        ok = true,
+        ok = false,
+        error = Error("SETUP", Error.Types.SETUP.VERSION_MISMATCH, "Required mcp-hub " .. version.requirement),
     }
 end
 
@@ -403,12 +371,9 @@ function M.validate_native_server(def)
     -- Validate tools if present
     if def.capabilities.tools then
         for _, tool in ipairs(def.capabilities.tools) do
-            local ok, err = M.validate_tool(tool)
-            if not ok then
-                return {
-                    ok = false,
-                    error = err,
-                }
+            local res = M.validate_tool(tool)
+            if not res.ok then
+                return res
             end
         end
     end
@@ -416,12 +381,9 @@ function M.validate_native_server(def)
     -- Validate resources if present
     if def.capabilities.resources then
         for _, resource in ipairs(def.capabilities.resources) do
-            local ok, err = M.validate_resource(resource)
-            if not ok then
-                return {
-                    ok = false,
-                    error = err,
-                }
+            local res = M.validate_resource(resource)
+            if not res.ok then
+                return res
             end
         end
     end
@@ -429,12 +391,9 @@ function M.validate_native_server(def)
     -- Validate resource templates if present
     if def.capabilities.resourceTemplates then
         for _, template in ipairs(def.capabilities.resourceTemplates) do
-            local ok, err = M.validate_resource_template(template)
-            if not ok then
-                return {
-                    ok = false,
-                    error = err,
-                }
+            local res = M.validate_resource_template(template)
+            if not res.ok then
+                return res
             end
         end
     end
@@ -442,12 +401,9 @@ function M.validate_native_server(def)
     -- Validate prompts if present
     if def.capabilities.prompts then
         for _, prompt in ipairs(def.capabilities.prompts) do
-            local ok, err = M.validate_prompt(prompt)
-            if not ok then
-                return {
-                    ok = false,
-                    error = err,
-                }
+            local res = M.validate_prompt(prompt)
+            if not res.ok then
+                return res
             end
         end
     end

@@ -11,13 +11,20 @@ local function make_safe_name(name)
     return name
 end
 
+local MAX_TOOL_NAME_LENGTH = 64
+
 ---@param server_name string Name of the MCP server
 ---@param tool_name string Tool name
 ---@return string
 local function create_namespaced_tool_name(server_name, tool_name)
     local safe_server_name = make_safe_name(server_name)
     local safe_tool_name = make_safe_name(tool_name)
-    return safe_server_name .. "__" .. safe_tool_name
+    local full_name = safe_server_name .. "__" .. safe_tool_name
+    if #full_name <= MAX_TOOL_NAME_LENGTH then
+        return full_name
+    end
+    local hash = vim.fn.sha256(full_name):sub(1, 8)
+    return full_name:sub(1, MAX_TOOL_NAME_LENGTH - 9) .. "_" .. hash
 end
 
 --- Create handler for static tools (use_mcp_tool, access_mcp_resource)
@@ -27,9 +34,11 @@ end
 local function create_static_handler(action_name, has_function_calling, opts)
     ---@param agent CodeCompanion.Agent The Editor tool
     ---@param args MCPHub.ToolCallArgs | MCPHub.ResourceAccessArgs The arguments from the LLM's tool call
-    ---@param output_handler function Callback for asynchronous calls
+    ---@param runner table|nil CodeCompanion v19 provides output_cb here
+    ---@param output_handler function|nil CodeCompanion v18 callback
     ---@return nil|{ status: "success"|"error", data: string }
-    return function(agent, args, _, output_handler)
+    return function(agent, args, runner, output_handler)
+        output_handler = output_handler or (type(runner) == "table" and runner.output_cb or nil)
         local context = {
             tool_display_name = action_name,
             is_individual_tool = false,
@@ -52,8 +61,10 @@ end
 local function create_individual_tool_handler(server_name, tool_name, namespaced_name)
     ---@param agent CodeCompanion.Agent The Editor tool
     ---@param args MCPHub.ToolCallArgs
-    ---@param output_handler function Callback for asynchronous calls
-    return function(agent, args, _, output_handler)
+    ---@param runner table|nil CodeCompanion v19 provides output_cb here
+    ---@param output_handler function|nil CodeCompanion v18 callback
+    return function(agent, args, runner, output_handler)
+        output_handler = output_handler or (type(runner) == "table" and runner.output_cb or nil)
         local params = {
             server_name = server_name,
             tool_name = tool_name,
@@ -113,7 +124,7 @@ local tool_schemas = {
                     tool_input = {
                         description = "Input object for the tool call",
                         type = "object",
-                        additionalProperties = false,
+                        additionalProperties = true,
                     },
                 },
                 required = { "server_name", "tool_name", "tool_input" },
@@ -124,12 +135,23 @@ local tool_schemas = {
     },
 }
 
+-- A callback factory works with both v18 and v19. Return a fresh definition
+-- because CodeCompanion attaches arguments and per-call state to the tool.
+local function factory(definition)
+    return function()
+        return vim.deepcopy(definition)
+    end
+end
+
 --- Create static MCP tools
 ---@param opts MCPHub.Extensions.CodeCompanionConfig
 ---@return {groups: table<string, table>, [MCPHub.ActionType]: table}
 function M.create_static_tools(opts)
-    local codecompanion = require("codecompanion")
-    local has_function_calling = codecompanion.has("function-calling") --[[@as boolean]]
+    local ok, codecompanion = pcall(require, "codecompanion")
+    local has_function_calling = true
+    if ok and type(codecompanion) == "table" and type(codecompanion.has) == "function" then
+        has_function_calling = codecompanion.has("function-calling") --[[@as boolean]]
+    end
 
     local tools = {
         groups = {
@@ -170,7 +192,7 @@ function M.create_static_tools(opts)
             hide_in_help_window = true,
             visible = false,
             ---@class MCPHub.Extensions.CodeCompanionTool: CodeCompanion.Agent.Tool
-            callback = {
+            callback = factory({
                 name = action_name,
                 cmds = { create_static_handler(action_name, has_function_calling, opts) },
                 system_prompt = function()
@@ -178,7 +200,7 @@ function M.create_static_tools(opts)
                 end,
                 output = core.create_output_handlers(action_name, has_function_calling, opts),
                 schema = schema,
-            },
+            }),
         }
         table.insert(tools.groups.mcp.tools, action_name)
     end
@@ -186,24 +208,37 @@ function M.create_static_tools(opts)
     return tools
 end
 
+-- Resolve CodeCompanion tools table across interactions (v18+) and strategies (legacy)
+local function get_tools_table(config)
+    return (config.interactions and config.interactions.chat and config.interactions.chat.tools)
+        or (config.strategies and config.strategies.chat and config.strategies.chat.tools)
+end
+
 -- Cleanup dynamic tools and groups
 local function cleanup_dynamic_items(config)
-    local tools = config.interactions.chat.tools
+    local tools = get_tools_table(config)
+    if type(tools) ~= "table" then
+        return
+    end
     local groups = tools.groups or {}
 
     -- Clean up existing MCP dynamic tools
     for key, value in pairs(tools) do
-        local id = value.id or ""
-        if id:sub(1, 11) == "mcp_dynamic" then
-            tools[key] = nil
+        if type(value) == "table" then
+            local id = value.id or ""
+            if id:sub(1, 11) == "mcp_dynamic" then
+                tools[key] = nil
+            end
         end
     end
 
     -- Clean up existing MCP dynamic tool groups
     for key, value in pairs(groups) do
-        local id = value.id or ""
-        if id:sub(1, 11) == "mcp_dynamic" then
-            groups[key] = nil
+        if type(value) == "table" then
+            local id = value.id or ""
+            if id:sub(1, 11) == "mcp_dynamic" then
+                groups[key] = nil
+            end
         end
     end
 end
@@ -220,11 +255,18 @@ function M.register(opts)
         return
     end
 
+    local tools = get_tools_table(config)
+    if type(tools) ~= "table" then
+        return
+    end
+
     -- Cleanup existing dynamic items
     cleanup_dynamic_items(config)
 
-    local tools = config.interactions.chat.tools
-    local groups = tools.groups or {}
+    if type(tools.groups) ~= "table" then
+        tools.groups = {}
+    end
+    local groups = tools.groups
 
     -- Get servers and process in one go
     local servers = hub:get_servers()
@@ -277,7 +319,7 @@ function M.register(opts)
                         description = tool.description,
                         hide_in_help_window = true,
                         visible = opts.show_server_tools_in_chat == true,
-                        callback = {
+                        callback = factory({
                             name = namespaced_tool_name,
                             cmds = { create_individual_tool_handler(server.name, tool_name, namespaced_tool_name) },
                             output = core.create_output_handlers(namespaced_tool_name, true, opts),
@@ -289,7 +331,7 @@ function M.register(opts)
                                     parameters = tool.inputSchema,
                                 },
                             },
-                        },
+                        }),
                     }
                 end
             end
@@ -309,11 +351,6 @@ function M.register(opts)
             if groups[safe_server_name] then
                 table.insert(skipped_groups, safe_server_name)
             else
-                local custom_instructions = prompt_utils.format_custom_instructions(
-                    server_name,
-                    "\n\n### Instructions for " .. safe_server_name .. " tools\n\n"
-                )
-
                 groups[safe_server_name] = {
                     id = "mcp_dynamic:" .. safe_server_name,
                     hide_in_help_window = true,
@@ -328,7 +365,11 @@ function M.register(opts)
                         )
                     ),
                     tools = tool_names,
-                    system_prompt = function(self)
+                    system_prompt = function(_)
+                        local custom_instructions = prompt_utils.format_custom_instructions(
+                            server_name,
+                            "\n\n### Instructions for " .. safe_server_name .. " tools\n\n"
+                        )
                         if custom_instructions and custom_instructions ~= "" then
                             return custom_instructions
                         end
@@ -391,7 +432,10 @@ end
 function M.update_syntax_highlighting(server_tools)
     vim.schedule(function()
         for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-            if vim.api.nvim_buf_is_valid(bufnr) and vim.bo[bufnr].filetype == "codecompanion" then
+            if
+                vim.api.nvim_buf_is_valid(bufnr)
+                and (vim.bo[bufnr].filetype == "codecompanion" or vim.bo[bufnr].filetype == "codecompanion_chat_input")
+            then
                 vim.api.nvim_buf_call(bufnr, function()
                     for safe_server_name, server_data in pairs(server_tools) do
                         local tool_names = server_data.tool_names

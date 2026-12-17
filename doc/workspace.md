@@ -1,6 +1,36 @@
 # Workspaces
 
-MCP Hub supports project-local configuration files that enable isolated MCP server setups per project. This solves the key problem of needing different server configurations for different projects.
+MCP Hub loads your global configuration by default. Workspaces let you add servers for individual projects.
+
+## Upgrading an existing setup
+
+Update the plugin and Node hub together. If you only use global servers, leave your settings as they are. If you used automatic discovery, add the workspace option to your existing setup call.
+
+```lua
+require("mcphub").setup({
+  workspace = { enabled = true },
+})
+```
+
+If you already have a `workspace` table, set `enabled = true` in it and keep your other options. An explicit `true` still works. Omitting the option now leaves project discovery off. Your project files stay on disk.
+
+### Reviewing a project
+
+MCPHub opens a read-only popup showing the path and full project file. Check each command, its arguments and any scripts it runs. The preview preserves the file text, so it may show credentials written directly in the file. Take care when sharing your screen.
+
+Use `j` and `k` or the up and down arrows to scroll. Use Tab, Shift-Tab or the left and right arrows to select a choice, then press Enter. You can also use the direct keys below.
+
+| Choice | Key | Result |
+| --- | --- | --- |
+| Skip (default) | `c`, Esc or `q` | Use global servers this time. Ask again on the next review. |
+| Allow | `y` | Load the project file and remember approval for this version. |
+| Deny | `n` | Use global servers and remember the refusal for this version. |
+
+Closing the window skips the file. MCPHub checks that the file still matches the preview before it saves a choice. If it changes during review, only global servers load. After a change on disk, including a branch switch, the next review asks again. A running hub can keep its last approved configuration.
+
+MCPHub stores a decision and a content fingerprint for each path in its own Neovim state directory. It does not grant editor-wide trust. Tool auto-approval never approves a workspace file. Use `:MCPHubForgetWorkspace` in the project, or `:MCPHubForgetWorkspace /absolute/path/to/servers.json`, to clear a saved decision. Restart the hub to review again. Forgetting a decision does not stop an already running program.
+
+The plugin treats the reviewed project file as read-only on disk to prevent unreviewed changes. You can still toggle (`t`) reviewed project servers on or off for the current session in `:MCPHub`; to persist changes across restarts, edit the project file directly and approve the updated file when prompted. You can still manage global servers in the UI. Approval covers only this configuration file, so check the programs it references too.
 
 <p>
 <video muted controls src="https://github.com/user-attachments/assets/dd83f591-ffb2-43ad-8ef6-16de34c54997"></video>
@@ -38,43 +68,43 @@ Consider these common scenarios:
 }
 ```
 
-Without workspaces, you'd need to manually edit the global config for every project. With workspaces, each project gets its own configuration automatically.
+With workspaces enabled, each approved project can use its own configuration.
 
 
 ## How It Works
 
 #### 1. Project Detection
 
-When you open Neovim in a directory, MCP Hub searches upward from the current directory for:
+When enabled, MCP Hub searches the current directory and then its parents. It checks these names in order in each directory.
 - `.mcphub/servers.json` (MCP Hub specific)
 - `.vscode/mcp.json` (VS Code compatibility)  
 - `.cursor/mcp.json` (Cursor compatibility)
 
-The first file found defines the project boundary.
+The first match defines the project boundary. If you skip it, MCP Hub uses only global settings.
 
 #### 2. Hub Instance Creation
 
-Each detected workspace gets:
+Each approved workspace gets its own hub.
 - **Unique port**: Generated from project path hash (e.g., `40380`)
 - **Isolated processes**: Separate `mcp-hub` instance with its own servers
-- **Merged configuration**: Project config overrides global config
+- **Merged configuration** — A project server replaces the entire global definition with the same name. Other global servers stay available.
 - **Project context**: Hub starts with `cwd` set to project directory
 
 #### 3. Automatic Switching
 
-When you change directories (`cd`), MCP Hub automatically:
+With `reload_on_dir_changed = true`, MCP Hub responds to Neovim directory changes such as `:cd`.
 - Detects the new workspace
 - Connects to the appropriate hub instance  
 - Switches to the correct server configuration
 
 ## Configuration
 
-Enable workspaces in your MCP Hub setup:
+The following example opts in and shows the default search order.
 
 ```lua
 require("mcphub").setup({
   workspace = {
-    enabled = true, -- Default: true
+    enabled = true, -- Default is false
     look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" },
     reload_on_dir_changed = true, -- Auto-switch on directory change
     port_range = { min = 40000, max = 41000 }, -- Port range for workspace hubs
@@ -119,7 +149,7 @@ require("mcphub").setup({
 
 #### Environment Variables
 
-`CWD` will be set to the working directory of the current running `mcp-hub`. Basic environment variables (`HOME`, `USER`, `TERM`, `SHELL`, etc.) are always available.
+In global mode, `mcp-hub` starts in a fixed private state directory (`stdpath("state")/mcphub/global`) rather than the current checkout so package runners such as `npx` do not resolve untrusted repository `node_modules` when opening a cloned repository. `${CWD}` still receives Neovim's working directory for servers that explicitly pass it as an argument or environment value. In an approved workspace, both the hub's working directory and `${CWD}` use the approved project root. Basic environment variables (`HOME`, `USER`, `TERM`, `SHELL`, etc.) are always available.
 
 Additional variables can be set via:
 1. **global_env** configuration in MCP Hub setup
@@ -139,29 +169,16 @@ require("mcphub").setup({
 
 #### Custom Port Assignment
 
-By default, MCP Hub generates ports by hashing the project path. You can override this with a custom function:
+Omit `get_port` to let MCP Hub choose an available port from `port_range`. If you supply a custom function, it must return a valid, distinct port for each workspace. For example, to use a different range while keeping automatic allocation, add these settings to your setup table.
 
 ```lua
 require("mcphub").setup({
   workspace = {
-    get_port = function()
-      local project_name = vim.fn.fnamemodify(vim.fn.getcwd(), ":t")
-      
-      -- Use fixed ports for specific projects
-      if project_name == "critical-project" then
-        return 45000
-      elseif project_name == "test-project" then  
-        return 46000
-      end
-      
-      -- Return nil to use default hash-based port generation
-      return nil
-    end
-  }
+    enabled = true,
+    port_range = { min = 45000, max = 46000 },
+  },
 })
 ```
-
-This is useful when you need consistent, predictable port numbers for specific projects.
 
 ## UI Overview
 
@@ -191,6 +208,7 @@ The Config view (`C`) shows all configuration files with tabs for easy switching
 ## Troubleshooting
 
 #### Hub Not Switching
+- Check that `workspace.enabled = true` and that you approved the current version of the file.
 - Ensure `reload_on_dir_changed = true`
 - Check that config file exists in project root
 - Use `:cd` instead of shell directory changes

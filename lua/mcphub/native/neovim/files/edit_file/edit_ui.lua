@@ -82,7 +82,10 @@ function EditUI:start_interactive_editing(opts)
             on_cancel = opts.on_cancel,
         },
         has_completed = false,
-        augroup = vim.api.nvim_create_augroup("mcphub_editor_ui", { clear = true }),
+        augroup = vim.api.nvim_create_augroup(
+            string.format("mcphub_editor_ui_%d_%d", bufnr, (vim.uv or vim.loop).hrtime()),
+            { clear = true }
+        ),
     }
 
     self:_setup_autocmds()
@@ -186,9 +189,10 @@ function EditUI:_generate_hunk_blocks()
             local absolute_start = located_block.applied_start_line + new_start_idx - 1
             local absolute_end = absolute_start + new_count - 1
 
-            -- For pure deletions, position is where content was removed
+            -- For pure deletions, new_start_idx is the 1-based line in replace_lines right before
+            -- the removed region (0 if deleted at the start of the block), accounting for earlier hunks.
             if new_count == 0 then
-                absolute_start = located_block.applied_start_line + old_start_idx - 1
+                absolute_start = located_block.applied_start_line + new_start_idx
                 absolute_end = absolute_start -- No actual lines in buffer
             end
 
@@ -280,6 +284,7 @@ function EditUI:_highlight_hunk_block(hunk_block)
 
         -- Calculate virtual line placement with boundary handling
         local virt_line_row, virt_lines_above = self:_calculate_virtual_line_placement(hunk_block)
+        hunk_block.virt_lines_above = virt_lines_above
 
         local extmark_opts = {
             virt_lines = virt_lines,
@@ -319,10 +324,13 @@ function EditUI:_calculate_virtual_line_placement(hunk_block)
 
     -- At start of file (line 0 or 1)
     if target_line <= 0 then
-        if #hunk_block.new_lines > 0 then
-            return #hunk_block.new_lines - 1, false -- Place at line 0, above (since below doesn't work at start)
+        if hunk_block.type == "deletion" then
+            return 0, true -- Place above line 1 so rejecting restores at start of file
         end
-        return 0, false -- Place at line 0, below (since above doesn't work at start)
+        if #hunk_block.new_lines > 0 then
+            return #hunk_block.new_lines - 1, false
+        end
+        return 0, false
     end
 
     -- At end of file
@@ -366,12 +374,12 @@ function EditUI:_setup_keybindings()
     -- Accept all remaining changes
     vim.keymap.set({ "n" }, KEYBINDINGS.accept_all, function()
         self:_accept_all_remaining_hunks()
-    end, { buffer = bufnr, desc = "Accept all remaining hunks" })
+    end, { buffer = bufnr, nowait = true, desc = "Accept all remaining hunks" })
 
     -- Reject all remaining changes
     vim.keymap.set({ "n" }, KEYBINDINGS.reject_all, function()
         self:_reject_all_remaining_hunks()
-    end, { buffer = bufnr, desc = "Reject all remaining hunks" })
+    end, { buffer = bufnr, nowait = true, desc = "Reject all remaining hunks" })
 end
 
 -- Set up autocommands for buffer events
@@ -383,6 +391,9 @@ function EditUI:_setup_autocmds()
         buffer = bufnr,
         group = self.state.augroup,
         callback = vim.schedule_wrap(function()
+            if not self.state or not vim.api.nvim_buf_is_valid(self.state.bufnr) then
+                return
+            end
             self:_update_hints()
         end),
     })
@@ -392,6 +403,9 @@ function EditUI:_setup_autocmds()
         buffer = bufnr,
         group = self.state.augroup,
         callback = vim.schedule_wrap(function()
+            if not self.state or self.state.has_completed or not vim.api.nvim_buf_is_valid(self.state.bufnr) then
+                return
+            end
             self:_handle_save()
         end),
     })
@@ -401,6 +415,9 @@ function EditUI:_setup_autocmds()
         buffer = bufnr,
         group = self.state.augroup,
         callback = vim.schedule_wrap(function()
+            if not self.state or self.state.has_completed then
+                return
+            end
             self:_handle_buffer_close()
         end),
     })
@@ -457,14 +474,26 @@ function EditUI:write_if_modified()
         end
         return
     end
-    if file and (buf_state and buf_state.modified) then
-        local ok, err = pcall(vim.cmd.write, file)
-        if not ok and err:match("E212") then
-            local dir = vim.fn.fnamemodify(file, ":h")
-            if vim.fn.isdirectory(dir) == 0 then
-                vim.fn.mkdir(dir, "p")
+    if file and (buf_state and buf_state.modified) and vim.api.nvim_buf_is_valid(self.state.bufnr) then
+        local escaped = vim.fn.fnameescape(file)
+        local ok, err = pcall(vim.api.nvim_buf_call, self.state.bufnr, function()
+            vim.cmd.write(escaped)
+        end)
+        if not ok then
+            if tostring(err):match("E212") then
+                local dir = vim.fn.fnamemodify(file, ":h")
+                if vim.fn.isdirectory(dir) == 0 then
+                    vim.fn.mkdir(dir, "p")
+                end
+                local retry_ok, retry_err = pcall(vim.api.nvim_buf_call, self.state.bufnr, function()
+                    vim.cmd.write(escaped)
+                end)
+                if not retry_ok then
+                    vim.notify("Failed to write file: " .. tostring(retry_err), vim.log.levels.ERROR)
+                end
+            else
+                vim.notify("Failed to write file: " .. tostring(err), vim.log.levels.ERROR)
             end
-            vim.cmd.write(file)
         end
     end
 end
@@ -657,13 +686,14 @@ function EditUI:_reject_current_hunk(hunk_block)
 
     -- Handle different hunk types for rejection
     if target_hunk.type == "deletion" then
-        -- For deletions, we need to restore the deleted content
-        -- Insert the old lines at the deletion position
-        local insert_pos = target_hunk.deletion_position or validation.start_row
+        -- Use the live extmark row so earlier hunk edits never shift the insertion point
+        local line_count = vim.api.nvim_buf_line_count(self.state.bufnr)
+        local insert_row = target_hunk.virt_lines_above and validation.start_row or (validation.start_row + 1)
+        insert_row = math.max(0, math.min(insert_row, line_count))
         vim.api.nvim_buf_set_lines(
             self.state.bufnr,
-            insert_pos - 1,
-            insert_pos - 1, -- Insert without replacing
+            insert_row,
+            insert_row, -- Insert without replacing
             false,
             target_hunk.old_lines
         )
@@ -785,7 +815,7 @@ function EditUI:_remove_hunk_highlights(hunk_block)
     end
     if hunk_block.del_extmark_id then
         pcall(vim.api.nvim_buf_del_extmark, self.state.bufnr, self.highlights.namespace_diff, hunk_block.del_extmark_id)
-        hunk_block.extmark_id = nil
+        hunk_block.del_extmark_id = nil
     end
     -- Clear current hint for the removed block's line
     vim.api.nvim_buf_clear_namespace(self.state.bufnr, self.highlights.namespace_hints, 0, -1)
@@ -879,10 +909,16 @@ function EditUI:_complete_session()
     end
     self.state.has_completed = true
     self:write_if_modified()
+    local state = self.state
     vim.schedule(function()
-        local origin_winnr = self.state.origin_winnr
+        if not state then
+            return
+        end
+        local origin_winnr = state.origin_winnr
         -- Signal completion to the session without arguments
-        self.state.callbacks.on_complete()
+        if state.callbacks and state.callbacks.on_complete then
+            state.callbacks.on_complete()
+        end
         if self.config.go_to_origin_on_complete and origin_winnr and vim.api.nvim_win_is_valid(origin_winnr) then
             pcall(vim.api.nvim_set_current_win, origin_winnr)
         end
@@ -987,7 +1023,7 @@ function EditUI:_analyze_block_results()
         if status == "accepted" then
             block_results[parent_id].accepted_hunks = block_results[parent_id].accepted_hunks + 1
         else
-            block_results[parent_id].rejected_lines = vim.deepcopy(hunk.new_lines)
+            vim.list_extend(block_results[parent_id].rejected_lines, vim.deepcopy(hunk.new_lines))
         end
     end
 
@@ -1068,6 +1104,9 @@ function EditUI:_add_diagnostic_feedback(summary, config, callback)
         return callback(summary)
     end
     vim.defer_fn(function()
+        if not vim.api.nvim_buf_is_valid(bufnr) then
+            return callback(summary)
+        end
         local min_severity = config.diagnostic_severity or vim.diagnostic.severity.WARN
         local all_diagnostics = vim.diagnostic.get(bufnr)
         local diagnostics = vim.tbl_filter(function(diag)
@@ -1174,9 +1213,9 @@ function EditUI:_create_hint_line(confidence, progress)
     local KEYBINDINGS = self.config.keybindings
     local hint_line = {}
     local hl_type = confidence < 100 and "warn" or "success"
-    table.insert(hint_line, { "", text.highlights[hl_type] })
+    table.insert(hint_line, { text.icons.pill_left, text.highlights[hl_type] })
     table.insert(hint_line, {
-        string.format(" %d%% │ %s ", confidence, progress),
+        string.format("%s %d%% %s %s ", text.icons.fuzzy, confidence, text.icons.vertical_bar, progress),
         text.highlights[hl_type .. "_fill"],
     })
 
@@ -1188,7 +1227,7 @@ function EditUI:_create_hint_line(confidence, progress)
         KEYBINDINGS.reject_all
     )
     table.insert(hint_line, { full_line, "ColorColumn" })
-    table.insert(hint_line, { "", text.highlights[hl_type] })
+    table.insert(hint_line, { text.icons.pill_right, text.highlights[hl_type] })
     return hint_line
 end
 

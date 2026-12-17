@@ -113,12 +113,21 @@ mcphub.add_tool("mcphub", {
                     if err then
                         return res:error(string.format("Failed to start MCP server: %s", err))
                     end
-                    local server = response and response.server
-                    return res
-                        :text(
-                            string.format("Started MCP server: %s\n%s", server_name, hub:convert_server_to_text(server))
-                        )
-                        :send()
+                    local server = (response and response.server)
+                        or (response and response.name and response)
+                        or hub:get_server(server_name)
+                    if server then
+                        return res
+                            :text(
+                                string.format(
+                                    "Started MCP server: %s\n%s",
+                                    server_name,
+                                    hub:convert_server_to_text(server)
+                                )
+                            )
+                            :send()
+                    end
+                    return res:text(string.format("Started MCP server: %s", server_name)):send()
                 end,
             })
         elseif action == "stop" then

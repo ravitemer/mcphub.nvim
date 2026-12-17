@@ -77,7 +77,16 @@ function MarketplaceView:filter_and_sort_items(items)
     end
 
     local filters = State.marketplace_state.filters
-    local filtered = items
+    local filtered = vim.list_slice(items)
+
+    local function tie_break(a, b)
+        local name_a = (a.name or ""):lower()
+        local name_b = (b.name or ""):lower()
+        if name_a ~= name_b then
+            return name_a < name_b
+        end
+        return (a.id or "") < (b.id or "")
+    end
 
     -- Apply search filter with ranking
     if filters.search ~= "" and #filters.search > 0 then
@@ -92,15 +101,15 @@ function MarketplaceView:filter_and_sort_items(items)
                 local name_lower = item.name:lower()
                 if name_lower == search_text then
                     rank = 1 -- Exact name match
-                elseif name_lower:find("^" .. search_text) then
+                elseif vim.startswith(name_lower, search_text) then
                     rank = 2 -- Name starts with search text
-                elseif name_lower:find(search_text) then
+                elseif name_lower:find(search_text, 1, true) then
                     rank = 3 -- Name contains search text
                 end
             end
 
             -- Check description only if we haven't found a name match
-            if rank == 5 and item.description and item.description:lower():find(search_text) then
+            if rank == 5 and item.description and item.description:lower():find(search_text, 1, true) then
                 rank = 4 -- Description match
             end
 
@@ -113,13 +122,12 @@ function MarketplaceView:filter_and_sort_items(items)
             end
         end
 
-        -- Sort by rank
+        -- Sort deterministically by rank, then name/id
         table.sort(ranked_items, function(a, b)
             if a.rank ~= b.rank then
                 return a.rank < b.rank
             end
-            -- If ranks are equal, sort by name
-            return (a.item.name or ""):lower() < (b.item.name or ""):lower()
+            return tie_break(a.item, b.item)
         end)
 
         -- Extract just the items
@@ -137,24 +145,37 @@ function MarketplaceView:filter_and_sort_items(items)
         end, filtered)
     end
 
-    -- Sort results
+    -- Sort results deterministically (tie-break equal scores by name, then id)
     local sort_funcs = {
         newest = function(a, b)
-            return (a.lastCommit or 0) > (b.lastCommit or 0)
+            local ca, cb = a.lastCommit or 0, b.lastCommit or 0
+            if ca ~= cb then
+                return ca > cb
+            end
+            return tie_break(a, b)
         end,
         downloads = function(a, b)
-            return #(a.installations or {}) > #(b.installations or {})
+            local da, db = #(a.installations or {}), #(b.installations or {})
+            if da ~= db then
+                return da > db
+            end
+            return tie_break(a, b)
         end,
         stars = function(a, b)
-            return (a.stars or 0) > (b.stars or 0)
+            local sa, sb = a.stars or 0, b.stars or 0
+            if sa ~= sb then
+                return sa > sb
+            end
+            return tie_break(a, b)
         end,
         name = function(a, b)
-            return (a.name or ""):lower() < (b.name or ""):lower()
+            return tie_break(a, b)
         end,
     }
 
-    if filters.sort and sort_funcs[filters.sort] then
-        table.sort(filtered, sort_funcs[filters.sort])
+    local sort_key = (filters.sort and filters.sort ~= "") and filters.sort or "stars"
+    if sort_funcs[sort_key] then
+        table.sort(filtered, sort_funcs[sort_key])
     end
 
     return filtered
@@ -170,16 +191,18 @@ function MarketplaceView:after_enter()
     View.after_enter(self)
 
     -- Restore appropriate cursor position for current mode
-    local line_count = vim.api.nvim_buf_line_count(self.ui.buffer)
-    if self.active_mode == "browse" and self.cursor_positions.browse_mode then
-        local new_pos = {
-            math.min(self.cursor_positions.browse_mode[1], line_count),
-            self.cursor_positions.browse_mode[2],
-        }
-        vim.api.nvim_win_set_cursor(0, new_pos)
-    elseif self.active_mode == "details" then
-        local install_line = self.interactive_lines[1]
-        vim.api.nvim_win_set_cursor(0, { install_line and install_line.line or 7, 0 })
+    if self.ui.window and vim.api.nvim_win_is_valid(self.ui.window) then
+        local line_count = vim.api.nvim_buf_line_count(self.ui.buffer)
+        if self.active_mode == "browse" and self.cursor_positions.browse_mode then
+            local new_pos = {
+                math.min(self.cursor_positions.browse_mode[1], line_count),
+                self.cursor_positions.browse_mode[2],
+            }
+            vim.api.nvim_win_set_cursor(self.ui.window, new_pos)
+        elseif self.active_mode == "details" then
+            local install_line = self.interactive_lines[1]
+            vim.api.nvim_win_set_cursor(self.ui.window, { install_line and install_line.line or 7, 0 })
+        end
     end
 
     local group = vim.api.nvim_create_augroup("MarketplaceView", { clear = true })
@@ -193,12 +216,208 @@ function MarketplaceView:after_enter()
     end
 end
 
+function MarketplaceView:is_searching()
+    return self._search_win ~= nil and vim.api.nvim_win_is_valid(self._search_win)
+end
+
+function MarketplaceView:close_search_bar()
+    if self._search_group then
+        pcall(vim.api.nvim_del_augroup_by_id, self._search_group)
+        self._search_group = nil
+    end
+    if self._search_win and vim.api.nvim_win_is_valid(self._search_win) then
+        pcall(vim.api.nvim_win_close, self._search_win, true)
+    end
+    if self._search_buf and vim.api.nvim_buf_is_valid(self._search_buf) then
+        pcall(vim.api.nvim_buf_delete, self._search_buf, { force = true })
+    end
+    self._search_win = nil
+    self._search_buf = nil
+end
+
+--- Open a live as-you-type search bar anchored inside the Marketplace window
+function MarketplaceView:open_search_bar()
+    self:close_search_bar()
+
+    local parent_win = self.ui and self.ui.window
+    if not parent_win or not vim.api.nvim_win_is_valid(parent_win) then
+        return
+    end
+
+    local prev_filters = vim.deepcopy(State.marketplace_state.filters or {})
+    local initial_search = prev_filters.search or ""
+
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    vim.bo[bufnr].buftype = "nofile"
+    vim.bo[bufnr].bufhidden = "wipe"
+    vim.bo[bufnr].swapfile = false
+    vim.bo[bufnr].modifiable = true
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { initial_search })
+
+    local win_width = vim.api.nvim_win_get_width(parent_win)
+    local width = math.min(60, math.max(24, win_width - 6))
+    local col = math.max(0, math.floor((win_width - width) / 2))
+    local parent_cfg = vim.api.nvim_win_get_config(parent_win)
+
+    local win_opts = {
+        relative = "win",
+        win = parent_win,
+        row = 1,
+        col = col,
+        width = width,
+        height = 1,
+        style = "minimal",
+        focusable = true,
+        zindex = (parent_cfg.zindex or 50) + 5,
+        title = { { " " .. Text.icons.search .. " Search Marketplace ", Text.highlights.title } },
+        title_pos = "center",
+        footer = {
+            { " <Cr> ", Text.highlights.title },
+            { ": Apply | ", Text.highlights.muted },
+            { " <Esc> ", Text.highlights.title },
+            { ": Cancel ", Text.highlights.muted },
+        },
+        footer_pos = "center",
+    }
+    if vim.fn.exists("+winborder") == 0 or vim.o.winborder == "" or vim.o.winborder == "none" then
+        win_opts.border = "rounded"
+    end
+
+    local win = vim.api.nvim_open_win(bufnr, true, win_opts)
+    vim.wo[win].wrap = false
+    vim.wo[win].cursorline = false
+
+    self._search_buf = bufnr
+    self._search_win = win
+
+    local closed = false
+    local function finish(commit)
+        if closed then
+            return
+        end
+        closed = true
+        vim.cmd("stopinsert")
+        self:close_search_bar()
+        if not commit then
+            State:update({
+                marketplace_state = {
+                    filters = {
+                        search = prev_filters.search or "",
+                        category = prev_filters.category or "",
+                        sort = prev_filters.sort,
+                    },
+                },
+            }, "marketplace")
+        end
+        if parent_win and vim.api.nvim_win_is_valid(parent_win) then
+            vim.api.nvim_set_current_win(parent_win)
+            if commit then
+                self:focus_first_interactive_line()
+            end
+        end
+    end
+
+    local function apply_live_query()
+        if closed or not vim.api.nvim_buf_is_valid(bufnr) then
+            return
+        end
+        local line = vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1] or ""
+        local trimmed = vim.trim(line)
+        local current = State.marketplace_state.filters or {}
+        if current.search == trimmed then
+            return
+        end
+        State:update({
+            marketplace_state = {
+                filters = {
+                    search = trimmed,
+                    category = trimmed ~= "" and "" or (prev_filters.category or ""),
+                    sort = prev_filters.sort or current.sort,
+                },
+            },
+        }, "marketplace")
+        if
+            parent_win
+            and vim.api.nvim_win_is_valid(parent_win)
+            and self.ui.buffer
+            and vim.api.nvim_buf_is_valid(self.ui.buffer)
+        then
+            local first = self.interactive_lines and self.interactive_lines[1]
+            local line_count = vim.api.nvim_buf_line_count(self.ui.buffer)
+            local target_line = math.min(first and first.line or 1, math.max(1, line_count))
+            pcall(vim.api.nvim_win_call, parent_win, function()
+                vim.fn.winrestview({ topline = 1, lnum = target_line, col = 0 })
+            end)
+        end
+    end
+
+    local group = vim.api.nvim_create_augroup("MCPHubMarketplaceSearch" .. bufnr, { clear = true })
+    self._search_group = group
+    vim.api.nvim_create_autocmd({ "TextChangedI", "TextChanged" }, {
+        buffer = bufnr,
+        group = group,
+        callback = apply_live_query,
+    })
+    vim.api.nvim_create_autocmd("WinClosed", {
+        group = group,
+        callback = function(args)
+            local closed_win = tonumber(args.match)
+            if closed_win == parent_win then
+                closed = true
+                self:close_search_bar()
+            elseif closed_win == win and not closed then
+                closed = true
+                self._search_win = nil
+                self._search_buf = nil
+                if self._search_group then
+                    pcall(vim.api.nvim_del_augroup_by_id, self._search_group)
+                    self._search_group = nil
+                end
+            end
+        end,
+    })
+    vim.api.nvim_create_autocmd("BufWipeout", {
+        buffer = bufnr,
+        group = group,
+        once = true,
+        callback = function()
+            if not closed then
+                closed = true
+                self._search_win = nil
+                self._search_buf = nil
+            end
+        end,
+    })
+
+    for _, mode in ipairs({ "i", "n" }) do
+        vim.keymap.set(mode, "<CR>", function()
+            apply_live_query()
+            finish(true)
+        end, { buffer = bufnr, nowait = true, silent = true })
+        vim.keymap.set(mode, "<Esc>", function()
+            finish(false)
+        end, { buffer = bufnr, nowait = true, silent = true })
+        vim.keymap.set(mode, "<C-c>", function()
+            finish(false)
+        end, { buffer = bufnr, nowait = true, silent = true })
+    end
+    vim.keymap.set("n", "q", function()
+        finish(false)
+    end, { buffer = bufnr, nowait = true, silent = true })
+
+    vim.api.nvim_win_set_cursor(win, { 1, #initial_search })
+    vim.cmd("startinsert!")
+end
+
 function MarketplaceView:before_leave()
+    self:close_search_bar()
     -- Store current position based on mode
-    if self.active_mode == "browse" then
-        self.cursor_positions.browse_mode = vim.api.nvim_win_get_cursor(0)
-    else
-        self.cursor_positions.details_mode = vim.api.nvim_win_get_cursor(0)
+    if self.ui.window and vim.api.nvim_win_is_valid(self.ui.window) then
+        if self.active_mode == "browse" then
+            self.cursor_positions.browse_mode = vim.api.nvim_win_get_cursor(self.ui.window)
+        else
+            self.cursor_positions.details_mode = vim.api.nvim_win_get_cursor(self.ui.window)
+        end
     end
     -- Clear visual mode keymap if it was set
     if self._visual_keymap_set then
@@ -284,25 +503,7 @@ function MarketplaceView:setup_active_mode()
         self.keymaps = {
             ["/"] = {
                 action = function()
-                    vim.ui.input({
-                        prompt = "Search: ",
-                    }, function(input)
-                        local trimmed = input and vim.trim(input)
-                        if trimmed and #trimmed > 0 then -- Only update if input has content
-                            -- When searching, clear category filter
-                            local current = State.marketplace_state.filters or {}
-                            State:update({
-                                marketplace_state = {
-                                    filters = {
-                                        search = input,
-                                        category = "", -- Clear category when searching
-                                        sort = current.sort, -- Preserve sort
-                                    },
-                                },
-                            }, "marketplace")
-                            self:focus_first_interactive_line()
-                        end
-                    end)
+                    self:open_search_bar()
                 end,
                 desc = "Search",
             },
@@ -363,7 +564,9 @@ function MarketplaceView:setup_active_mode()
                 action = function()
                     -- Only clear filters if any are active
                     local current = State.marketplace_state.filters or {}
-                    if current.category or #(current.search or "") > 0 then
+                    local has_category = type(current.category) == "string" and current.category ~= ""
+                    local has_search = type(current.search) == "string" and current.search ~= ""
+                    if has_category or has_search then
                         State:update({
                             marketplace_state = {
                                 filters = {
@@ -574,7 +777,7 @@ function MarketplaceView:render_header_controls()
 
     -- Calculate padding needed between sections
     local total_content_width = left_section:width() + right_section:width()
-    local padding = width - total_content_width
+    local padding = math.max(1, width - total_content_width)
 
     -- Combine sections with padding
     local controls_line = NuiLine():append(left_section):append(string.rep(" ", padding)):append(right_section)
@@ -782,12 +985,13 @@ function MarketplaceView:render_details_mode(line_offset)
                 or Text.highlights.button_inactive
             uninstall_line:append(" Current Config ", current_highlight)
 
-            if #server.installations > 0 then
+            local installations = server.installations or {}
+            if #installations > 0 then
                 uninstall_line:append(" " .. Text.icons.vertical_bar, Text.highlights.muted)
                 uninstall_line:append(" Available: ", Text.highlights.muted)
             end
             -- Add installation method tabs
-            for i, installation in ipairs(server.installations) do
+            for i, installation in ipairs(installations) do
                 uninstall_line:append(" ")
 
                 local is_active = self.active_installation_index == (i + 1)
@@ -816,7 +1020,7 @@ function MarketplaceView:render_details_mode(line_offset)
                 vim.list_extend(lines, self:render_current_server_config(server, line_offset))
             else
                 -- Show installation details when an installation method is active
-                local active_installation = server.installations[self.active_installation_index - 1]
+                local active_installation = installations[self.active_installation_index - 1]
                 if active_installation then
                     vim.list_extend(lines, self:render_installation_details(active_installation, line_offset))
                 end
@@ -942,8 +1146,14 @@ end
 
 function MarketplaceView:focus_first_interactive_line()
     vim.schedule(function()
-        if self.interactive_lines and #self.interactive_lines > 0 then
-            vim.api.nvim_win_set_cursor(0, { self.interactive_lines[1].line, 0 })
+        if
+            self.ui
+            and self.ui.window
+            and vim.api.nvim_win_is_valid(self.ui.window)
+            and self.interactive_lines
+            and #self.interactive_lines > 0
+        then
+            vim.api.nvim_win_set_cursor(self.ui.window, { self.interactive_lines[1].line, 0 })
         end
     end)
 end

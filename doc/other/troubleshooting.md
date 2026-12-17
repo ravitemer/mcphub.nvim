@@ -1,92 +1,89 @@
 # Troubleshooting
 
-> [!IMPORTANT]
-> Join our [discord](https://discord.gg/NTqfxXsNuN) channel for quick help.
+> Join our [Discord](https://discord.gg/NTqfxXsNuN) channel or open a [GitHub Discussion](https://github.com/ravitemer/mcphub.nvim/discussions) for help.
 
+## Quick Checks
 
-## Quick Fix
-
-Try restarting MCPHub by pressing `R` key in the `:MCPHub` interface. This resolves most common issues. 
-
-
-## Checkhealth
-
-Run `:checkhealth mcphub` in Neovim to check for common issues
-
-![Image](https://github.com/user-attachments/assets/5588b76e-53e3-49d6-8ae5-9a5d3ed2c7fb)
+1. Press `R` inside `:MCPHub` to restart the hub cleanly — this resolves most transient connection issues.
+2. Run `:checkhealth mcphub` to inspect the active install mode (`bundled`, `global`, or `custom`), resolved `mcp-hub` path, paired version check, and local auth status.
+3. Press `L` in `:MCPHub` to inspect live **Logs** and **Issues**.
 
 ## Environment Requirements
 
-- Ensure these are installed as they're required by most MCP servers:
- ```bash
- node --version    # Should be >= 18.0.0
- python --version  # Should be installed
- uvx --version    # Should be installed
- ```
-- Most server commands use `npx` or `uvx` - verify these work in your terminal
-- Neovim must be built with LuaJIT (not PUC Lua 5.1)
+- Verify required runtimes are available in your shell `PATH`:
 
-## Configuration File
+```bash
+node --version    # Required: >= 22.0.0
+npx --version     # Needed for npm-based MCP servers
+uvx --version     # Needed for Python/uv-based MCP servers
+```
 
-- Ensure config path is absolute
-- Verify file contains valid JSON with `mcpServers` key
-- Check server-specific configuration requirements
-- Validate server command and args are correct for your system
+- Neovim `>= 0.10.0` built with LuaJIT is required.
 
-## MCP Server Issues
+## Version Mismatch & Upgrade Issues
 
-- Check server logs in MCPHub UI (Logs view)
-- Set logging to file:
+- `mcphub.nvim` `7.0.0` requires `mcp-hub` `>= 5.0.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- Run `:checkhealth mcphub` to confirm which `mcp-hub` binary Neovim executes.
+- **Bundled installs**: rerun your plugin manager's build step (`bundled_build.lua`) and restart Neovim. A global `npm install -g` does not update a bundled copy.
+- **Global installs**: update the CLI to the matching major version (`npm install -g mcp-hub@5.0.0`) and verify `which mcp-hub`.
+- **Stuck on `6.x` / `4.x` mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.0.0`) and `mcp-hub` (`5.0.0`).
+
+## Workspaces & Read-Only Project Configs
+
+- Project `.mcphub/servers.json` discovery is **opt-in** (`workspace.enabled = true`). Without it, only your global config is loaded.
+- After you approve a project config, it is pinned by path and SHA-256 hash (`MCP_HUB_WORKSPACE_SHA256`) and treated as **read-only** from UI writes:
+  - Pressing `t` toggles a project server for the **current session** without modifying `.mcphub/servers.json`.
+  - To save changes permanently across restarts, switch to the Config tab (`C`), press `e` to edit `.mcphub/servers.json`, save, and press `R` to review and approve the updated file.
+- Run `:MCPHubForgetWorkspace` to clear a remembered Allow or Deny decision for the current project.
+
+## Configuration & MCP Server Issues
+
+- Ensure your `config` path is absolute and contains valid JSON with a top-level `mcpServers` object.
+- Enable debug file logging (`0600` permissions, secrets automatically redacted) when reporting issues:
 
 ```lua
-{
+log = {
     level = vim.log.levels.DEBUG,
     to_file = true,
     file_path = vim.fn.expand("~/mcphub.log"),
 }
 ```
-- Test tools and resources individually to isolate issues
-- Validate server configurations using either:
- - [MCP Inspector](https://github.com/modelcontextprotocol/inspector): GUI tool for verifying server operation
- - [mcp-cli](https://github.com/wong2/mcp-cli): Command-line tool for testing servers with config files
 
-## LLM Model Issues
+- Test individual tools, resources, and prompts directly from the `:MCPHub` Hub view (`l` / `<CR>`) to separate server issues from chat-plugin issues.
+- Validate server definitions externally with [MCP Inspector](https://github.com/modelcontextprotocol/inspector) via `:MCPHubClientConfig`.
 
-If the LLM isn't making correct tool calls:
+## OAuth Sign-In Issues
 
-1. **Schema Support**
-   - Models with function calling support (like claude-3.5) work best with Avante's schema format
-   - Only top-tier models handle XML-based tool formats correctly
-   - Consider upgrading to a better model if seeing incorrect tool usage
+- When a remote MCP server requires OAuth, `:MCPHub` opens your browser or offers a manual callback URL paste popup.
+- If a sign-in flow stalls or expires, press `R` or retry authorization from the server view to generate a fresh PKCE state.
+- OAuth tokens are stored with `0600` permissions in `oauth-storage.json` under your MCPHub state directory.
 
-2. **Common Tool Call Issues**
-   - Missing `action` field
-   - Incorrect `server_name`
-   - Missing `tool_name` or `uri`
-   - Malformed arguments
+## External Clients & Remote Hubs
 
-3. **Recommended Models**
-   - Claude 3.5 Sonnet
-   - Claude 3.7 Sonnet
-   - Gemini 2.5 Pro
-   - gpt 4.1
-   - Mistral Large
+- Run `:MCPHubClientConfig` to copy ready-to-use client configs:
+  - Use **Tab 1 (Stdio Bridge)** for local clients so `mcp-hub --stdio` automatically picks up rotated credentials on restart.
+  - Use **Tab 2 (Direct SSE)** when connecting from another machine (e.g. VS Code connecting to a hub on a remote VM over HTTPS).
+- **`401 Unauthorized`**: verify you are using the matching credential role (editor token for `/api/*`, MCP client token for `/mcp` and `/messages`) and that the token matches the current hub session.
+- **`403 Forbidden`**: check that your reverse proxy forwards clean `Host` / `Origin` headers and does not allow untrusted browser origins.
 
+## Port Conflicts (`EADDRINUSE`)
 
+- Inspect which process owns the configured port before changing or stopping anything:
 
-## Port Issues
+```bash
+lsof -i :37373
+```
 
-- If you get `EADDRINUSE` error, kill the existing process:
- ```bash
- lsof -i :[port]  # Find process ID
- kill [pid]       # Kill the process
- ```
+- Close other Neovim sessions running an older hub, stop only a service you recognize, or set a different `port` in `setup()`.
 
+## LLM Tool-Call Issues
+
+- Use a model with reliable native tool-calling / JSON schema support for the best results with CodeCompanion, Avante, and CopilotChat.
+- If a tool call fails, inspect the server's input schema in `:MCPHub` (`l` on the server) and check the **Logs** view (`L`) for exact validation errors.
 
 ## Need Help?
 
-- Join our [discord](https://discord.gg/NTqfxXsNuN) channel for quick help.
-<!-- - Try testing it with [minimal.lua](https://gist.github.com/ravitemer/c85d69542bdfd1a45c6a9849301e4388)  -->
-- Feel free to open an [Issue](https://github.com/ravitemer/mcphub.nvim/issues) for bugs or doubts
-- Create a [Discussion](https://github.com/ravitemer/mcphub.nvim/discussions) for questions, showcase, or feature requests
-
+- Docs: [ravitemer.github.io/mcphub.nvim](https://ravitemer.github.io/mcphub.nvim/)
+- Community: [Discord](https://discord.gg/NTqfxXsNuN) · [Discussions](https://github.com/ravitemer/mcphub.nvim/discussions)
+- Bugs: [GitHub Issues](https://github.com/ravitemer/mcphub.nvim/issues)
+- Security vulnerabilities: [SECURITY.md](https://github.com/ravitemer/mcphub.nvim/blob/main/SECURITY.md)

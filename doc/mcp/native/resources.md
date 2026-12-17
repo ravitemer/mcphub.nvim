@@ -124,7 +124,7 @@ mcphub.add_resource_template("files", {
 mcphub.add_resource("neovim", {
     name = "Diagnostics: Current File",
     description = "Get diagnostics for the current file",
-    uri = "neovim://diagnostics/current",
+    uri = "neovim://diagnostics/buffer",
     mimeType = "text/plain",
     handler = function(req, res)
         -- Get active buffer
@@ -224,7 +224,8 @@ mcphub.add_resource_template("files", {
         }
         
         local mime = mime_types[ext] or "text/plain"
-        return res:text(vim.fn.readfile(path), mime):send()
+        local content = table.concat(vim.fn.readfile(path), "\n")
+        return res:text(content, mime):send()
     end
 })
 ```
@@ -249,12 +250,14 @@ mcphub.add_resource_template("files", {
         }
         
         if binary_types[ext] then
-            -- Read as binary
-            local data = vim.fn.readfile(path, "b")
-            return res:blob(data, binary_types[ext]):send()
+            -- Read as binary and base64-encode for MCP blob payload
+            local f = assert(io.open(path, "rb"))
+            local data = f:read("*a")
+            f:close()
+            return res:blob(vim.base64.encode(data), binary_types[ext]):send()
         else
             -- Read as text
-            return res:text(vim.fn.readfile(path)):send()
+            return res:text(table.concat(vim.fn.readfile(path), "\n")):send()
         end
     end
 })

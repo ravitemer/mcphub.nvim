@@ -20,8 +20,26 @@ function M.setup(opts)
     -- Create log directory if logging to file
     if config.to_file and config.file_path then
         local path = vim.fn.fnamemodify(config.file_path, ":h")
-        vim.fn.mkdir(path, "p")
+        pcall(vim.fn.mkdir, path, "p", 448)
     end
+end
+
+local uv = vim.uv or vim.loop
+local MAX_HISTORY = 200
+local history = {}
+local next_entry_id = 0
+local on_entry_callback = nil
+
+local function redact(str)
+    if type(str) ~= "string" then
+        return str
+    end
+    str = str:gsub("([Bb]earer%s+)[%w%.%-%_~%+/]+=*", "%1[REDACTED]")
+    str = str:gsub("([Aa]uthorization%s*:%s*)[^\r\n\"'}]+", "%1[REDACTED]")
+    for _, key in ipairs({ "code", "state", "access_token", "refresh_token", "id_token", "client_secret", "token" }) do
+        str = str:gsub("([?&]" .. key .. "=)[^&%s\"'<>]+", "%1[REDACTED]")
+    end
+    return str
 end
 
 --- Format structured message
@@ -39,13 +57,14 @@ local function format_message(msg, level_str)
             else
                 str = base
             end
+        else
+            -- Regular table data
+            str = vim.inspect(msg)
         end
-        -- Regular table data
-        str = vim.inspect(msg)
     else
-        str = msg
+        str = tostring(msg)
     end
-    return str
+    return redact(str)
 end
 
 --- Write to log file
@@ -62,12 +81,12 @@ local function write_to_file(formatted, level_str, level)
     end
 
     local timestamp = os.date("%H:%M:%S")
-    local log_line = string.format("(%s) %s [%s] %s\n", vim.fn.getpid(), timestamp, level_str, formatted)
+    local log_line = string.format("(%s) %s [%s] %s\n", uv.os_getpid(), timestamp, level_str, formatted)
 
-    local f = io.open(config.file_path, "a")
-    if f then
-        f:write(log_line)
-        f:close()
+    local fd = uv.fs_open(config.file_path, "a", 384)
+    if fd then
+        uv.fs_write(fd, log_line, -1)
+        uv.fs_close(fd)
         return true
     end
     return false
@@ -77,8 +96,12 @@ end
 --- @param msg string|table Message or structured data
 --- @param level number Log level
 local function log_internal(msg, level)
-    -- Early return if below configured level and not an error
-    if level < config.level and level < vim.log.levels.ERROR then
+    -- Buffer INFO/WARN/ERROR always; buffer DEBUG only when configured; skip TRACE heartbeats
+    local should_buffer = level >= vim.log.levels.INFO
+        or (level == vim.log.levels.DEBUG and config.level <= vim.log.levels.DEBUG)
+    local should_emit = level >= config.level or level >= vim.log.levels.ERROR
+
+    if not should_buffer and not should_emit then
         return
     end
 
@@ -91,6 +114,28 @@ local function log_internal(msg, level)
     })[level] or "unknown"
 
     local formatted = format_message(msg, level_str:upper())
+
+    if should_buffer then
+        next_entry_id = next_entry_id + 1
+        local entry = {
+            id = "plugin:" .. tostring(next_entry_id),
+            type = level_str,
+            message = formatted,
+            timestamp = os.time(),
+        }
+        table.insert(history, entry)
+        if #history > MAX_HISTORY then
+            table.remove(history, 1)
+        end
+        if on_entry_callback then
+            pcall(on_entry_callback, entry)
+        end
+    end
+
+    if not should_emit then
+        return
+    end
+
     local wrote_to_file = write_to_file(formatted, level_str:upper(), level)
 
     -- Only notify if:
@@ -101,6 +146,32 @@ local function log_internal(msg, level)
             vim.notify(formatted, level)
         end)
     end
+end
+
+--- Return a shallow copy of buffered plugin log entries
+--- @return table[]
+function M.get_history()
+    return vim.list_slice(history)
+end
+
+--- Clear buffered plugin log entries
+function M.clear_history()
+    history = {}
+end
+
+--- Return configured plugin log file path when file logging is enabled
+--- @return string|nil
+function M.get_file_path()
+    if config.to_file and config.file_path and config.file_path ~= "" then
+        return config.file_path
+    end
+    return nil
+end
+
+--- Register an optional callback invoked when a new entry is buffered
+--- @param cb? fun(entry: table)
+function M.set_on_entry(cb)
+    on_entry_callback = cb
 end
 
 --- Log a debug message

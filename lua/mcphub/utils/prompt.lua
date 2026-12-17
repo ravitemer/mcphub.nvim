@@ -28,11 +28,9 @@ function M.format_custom_instructions(server_name, header)
     local custom_instructions = server_config.custom_instructions or {}
 
     if custom_instructions.text and custom_instructions.text ~= "" and not custom_instructions.disabled then
-        return string.format(
-            ((header and header ~= "") and header or "\n\n#### Instructions for `%s` server\n\n")
-                .. custom_instructions.text,
-            server_name
-        )
+        local heading = (header and header ~= "") and header
+            or string.format("\n\n#### Instructions for `%s` server\n\n", server_name)
+        return heading .. custom_instructions.text
     end
     return ""
 end
@@ -408,7 +406,7 @@ function M.parse_tool_response(response)
                 mimeType = v.mimeType or "application/octet-stream",
             })
         elseif type == "blob" then
-            table.insert(output.blobs, {
+            table.insert(blobs, {
                 data = v.data,
                 mimeType = v.mimeType or "application/octet-stream",
             })
@@ -510,7 +508,7 @@ end
 --- @return string|nil The troubleshooting guide content or nil if not found
 function M.get_troubleshooting_guide()
     local source_path = debug.getinfo(1, "S").source:sub(2) -- Remove '@' prefix
-    local base_path = vim.fn.fnamemodify(source_path, ":h:h:h:h") -- Go up three levels from prompt.lua
+    local base_path = vim.fn.fnamemodify(source_path, ":p:h:h:h:h") -- Go up three levels from prompt.lua
     local guide_path = base_path .. "/doc/other/troubleshooting.md"
     local f = io.open(guide_path)
     if not f then
@@ -528,7 +526,7 @@ end
 function M.get_native_server_prompt()
     -- Use source file path to find the guide
     local source_path = debug.getinfo(1, "S").source:sub(2) -- Remove '@' prefix
-    local base_path = vim.fn.fnamemodify(source_path, ":h:h") -- Go up three levels from prompt.lua
+    local base_path = vim.fn.fnamemodify(source_path, ":p:h:h") -- Go up to lua/mcphub
     local guide_path = base_path .. "/native/NATIVE_SERVER_LLM.md"
     local f = io.open(guide_path)
     if not f then
@@ -545,7 +543,7 @@ end
 ---@return string|nil The plugin docs content or nil if not found
 function M.get_plugin_docs()
     local source_path = debug.getinfo(1, "S").source:sub(2)
-    local base_path = vim.fn.fnamemodify(source_path, ":h:h:h:h")
+    local base_path = vim.fn.fnamemodify(source_path, ":p:h:h:h:h")
     local guide_path = base_path .. "/doc/mcphub.txt"
     local f = io.open(guide_path)
     if not f then
@@ -560,7 +558,7 @@ end
 --- @return string|nil The changelog content or nil if not found
 function M.get_plugin_changelog()
     local source_path = debug.getinfo(1, "S").source:sub(2)
-    local base_path = vim.fn.fnamemodify(source_path, ":h:h:h:h")
+    local base_path = vim.fn.fnamemodify(source_path, ":p:h:h:h:h")
     local guide_path = base_path .. "/CHANGELOG.md"
     local f = io.open(guide_path)
     if not f then

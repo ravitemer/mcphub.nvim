@@ -55,16 +55,26 @@ function M.parse_params(params, action_name)
     local server_name = params.server_name
     local tool_name = params.tool_name
     local uri = params.uri
-    local arguments = params.tool_input or {}
-    if type(arguments) == "string" then
-        local json_ok, decode_result = utils.json_decode(arguments or "{}")
-        if json_ok then
-            arguments = decode_result or {}
-        else
-            arguments = {}
-        end
-    end
+    local arguments = params.tool_input
     local errors = {}
+    local is_array = vim.isarray or vim.islist
+
+    if action_name == "use_mcp_tool" then
+        if arguments == nil then
+            arguments = {}
+        elseif type(arguments) == "string" then
+            local json_ok, decode_result = utils.json_decode(arguments)
+            if json_ok then
+                arguments = decode_result
+            else
+                table.insert(errors, "tool_input must be a valid JSON object")
+                arguments = {}
+            end
+        end
+    else
+        arguments = arguments or {}
+    end
+
     if not vim.tbl_contains({ "use_mcp_tool", "access_mcp_resource" }, action_name) then
         table.insert(errors, "Action must be one of `use_mcp_tool` or `access_mcp_resource`")
     end
@@ -74,7 +84,7 @@ function M.parse_params(params, action_name)
     if action_name == "use_mcp_tool" and not tool_name then
         table.insert(errors, "tool_name is required")
     end
-    if action_name == "use_mcp_tool" and type(arguments) ~= "table" then
+    if action_name == "use_mcp_tool" and (type(arguments) ~= "table" or (is_array(arguments) and #arguments > 0)) then
         table.insert(errors, "tool_input must be an object")
     end
 
@@ -87,7 +97,7 @@ function M.parse_params(params, action_name)
         action = action_name or "nil",
         server_name = server_name or "nil",
         tool_name = tool_name or "nil",
-        arguments = arguments or {},
+        arguments = type(arguments) == "table" and arguments or {},
         uri = uri or "nil",
         needs_confirmation_window = M.needs_confirmation_window(server_name, tool_name),
         is_auto_approved_in_server = M.is_auto_approved_in_server(server_name, tool_name),
@@ -99,7 +109,7 @@ end
 ---@param tool_name string Name of the tool to check
 function M.needs_confirmation_window(server_name, tool_name)
     local server = native.is_native_server(server_name)
-    if not server then
+    if not server or not server.capabilities or not server.capabilities.tools then
         return true
     end
     for _, tool in ipairs(server.capabilities.tools) do
@@ -111,9 +121,17 @@ function M.needs_confirmation_window(server_name, tool_name)
 end
 ---@param arguments MCPPromptArgument[]
 ---@param callback fun(values: string[])
-function M.collect_arguments(arguments, callback)
+---@param on_cancel? fun()
+function M.collect_arguments(arguments, callback, on_cancel)
     local values = {}
     local should_proceed = true
+
+    local function abort()
+        should_proceed = false
+        if type(on_cancel) == "function" then
+            on_cancel()
+        end
+    end
 
     local function collect_input(index)
         if index > #arguments and should_proceed then
@@ -128,7 +146,7 @@ function M.collect_arguments(arguments, callback)
         local function submit_input(input)
             if arg.required and (input == nil or input == "") then
                 vim.notify("Value for " .. arg.name .. " is required", vim.log.levels.ERROR)
-                should_proceed = false
+                abort()
                 return
             end
 
@@ -139,7 +157,7 @@ function M.collect_arguments(arguments, callback)
         local function cancel_input()
             if arg.required then
                 vim.notify("Value for " .. arg.name .. " is required", vim.log.levels.ERROR)
-                should_proceed = false
+                abort()
                 return
             end
             values[arg.name] = nil
@@ -295,26 +313,31 @@ end
 ---@param parsed_params MCPHub.ParsedParams
 ---@return {error?:string, approve:boolean}
 function M.handle_auto_approval_decision(parsed_params)
-    local auto_approve = State.config.auto_approve or false
+    local auto_approve = (State.config and State.config.auto_approve) or false
     local status = { approve = false, error = nil }
-    --- If user has a custom function that decides whether to auto-approve
-    --- call that with params + saved autoApprove state as is_auto_approved_in_server field
+    --- If user has a custom function that decides whether to auto-approve,
+    --- call that with params + saved autoApprove state as is_auto_approved_in_server field.
+    --- The function's decision (including explicit denials and error strings) is authoritative.
     if type(auto_approve) == "function" then
         local ok, res = pcall(auto_approve, parsed_params)
         if not ok or type(res) == "string" then
             --- If auto_approve function throws an error, or returns a string, treat it as an error
-            status = { approve = false, error = res }
+            status = { approve = false, error = tostring(res) }
         elseif type(res) == "boolean" then
             --- If auto_approve function returns a boolean, use that as the decision
             status = { approve = res, error = nil }
         end
-    elseif type(auto_approve) == "boolean" then
-        status = { approve = auto_approve, error = nil }
-    end
+    else
+        if vim.g.mcphub_auto_approve ~= nil then
+            status = { approve = vim.g.mcphub_auto_approve == true, error = nil }
+        elseif type(auto_approve) == "boolean" then
+            status = { approve = auto_approve, error = nil }
+        end
 
-    -- Check if auto-approval is enabled in servers.json
-    if parsed_params.is_auto_approved_in_server then
-        status = { approve = true, error = nil }
+        -- Check if auto-approval is enabled in servers.json
+        if not status.approve and parsed_params.is_auto_approved_in_server then
+            status = { approve = true, error = nil }
+        end
     end
 
     if status.error then

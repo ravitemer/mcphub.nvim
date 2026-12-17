@@ -4,23 +4,23 @@ Please read the [getting started](/index) guide before reading this.
 
 ## Requirements
 
-- Neovim >= 0.8.0 (built with LuaJIT)
-- Node.js >= 18.0.0
+- Neovim with LuaJIT and [vim.system and vim.iter](https://neovim.io/doc/user/news-0.10/) (0.10 or newer)
+- Node.js >= 22.0.0
 - [plenary.nvim](https://github.com/nvim-lua/plenary.nvim)
-- [mcp-hub](https://github.com/ravitemer/mcp-hub) (automatically installed via build command)
+- [mcp-hub](https://github.com/ravitemer/mcp-hub) (installed separately or by the bundled build)
 - [jq](https://github.com/jqlang/jq) (optional, for better servers.json formatting)
 
 ## Lazy.nvim
 
 MCPHub.nvim requires [mcp-hub](https://github.com/ravitemer/mcp-hub) to manage MCP Servers. You can make `mcp-hub` binary available in three ways:
 
-1. [Global Installation](#default-installation) (Recommended)
+1. [Global Installation](#default-installation)
 2. [Local Installation](#local-installation)
 3. [Dev Installation](#dev-installation)
 
 ### Default Installation
 
-Install `mcp-hub` node binary globally using `npm`, `yarn`, or `bun` any other node package manager using the `build` command. The `build` command will run everytime the plugin is updated.
+If you already share a global `mcp-hub` installation, update it to the backend version listed for your plugin release (`mcp-hub@5.0.0` for `mcphub.nvim` `7.0.0`). Check other clients before updating a shared installation. A plugin lockfile does not pin a globally installed CLI. If you have a build hook using `@latest`, replace that tag with the version from the matching release (`npm install -g mcp-hub@5.0.0`) or manage the install separately.
 
 ```lua
 {
@@ -28,7 +28,7 @@ Install `mcp-hub` node binary globally using `npm`, `yarn`, or `bun` any other n
     dependencies = {
         "nvim-lua/plenary.nvim",
     },
-    build = "npm install -g mcp-hub@latest",  -- Installs `mcp-hub` node binary globally
+    -- Install the matching global mcp-hub package separately.
     config = function()
         require("mcphub").setup()
     end
@@ -39,9 +39,9 @@ Please see [configuration](/configuration) for default plugin config and on how 
 
 ### Local Installation
 
-Ideal for environments where global binary installations aren't possible.
+Use this option to keep the backend alongside the plugin. The build needs npm for the initial download. It pins the version chosen by this plugin release and verifies the CLI before switching to it. A repeat build can reuse the verified copy offline. A failed build leaves the previous files intact. Restart Neovim after a successful upgrade.
 
-Download `mcp-hub` binary alongside the neovim plugin using `bundled_build.lua` for the `build` command. We need to explicitly set `use_bundled_binary` to `true` to let the plugin use the locally available `mcp-hub` binary.
+Keep both settings below. If switching from a global build hook, replace it and remove any custom `cmd` or `cmdArgs` overrides you no longer need.
 
 ```lua
 {
@@ -57,6 +57,17 @@ Download `mcp-hub` binary alongside the neovim plugin using `bundled_build.lua` 
     end,
 }
 ```
+
+### Checking an upgrade
+
+Run `:checkhealth mcphub` to see the selected installation, required version and compatibility result. When the hub is active, the report also checks the running service. The CLI must support the required local authentication and meet the minimum version within the same major release.
+
+- **Bundled** — If installation failed, check npm access and rerun the build through your plugin manager. Installing a global copy will not update the bundle.
+- **Global** — Check which executable Neovim finds on its PATH. A shell may select a different Node installation.
+- **Custom** — Check the configured command and arguments. A working `node` binary alone does not establish that the selected script is compatible.
+- **Another instance is running** — Close other clients using the old hub and let it exit. If you manage it as a service, coordinate its restart. Do not stop an unidentified process.
+
+The plugin never runs npm at startup. It refuses incompatible copies even when they are still on disk.
 
 ### Dev Installation
 
@@ -81,46 +92,56 @@ See [Contributing](https://github.com/ravitemer/mcphub.nvim/blob/main/CONTRIBUTI
 
 ## NixOS
 
-<details>
-<summary> Flake install</summary>
+> [!IMPORTANT]
+> `ravitemer/mcphub.nvim` provides **only the Neovim plugin**. You must also install the matching `mcp-hub` CLI binary from `ravitemer/mcp-hub` (or `pkgs.mcp-hub` once available in your nixpkgs channel), either on your `PATH` or by passing `cmd = "${mcp-hub}/bin/mcp-hub"` to `require("mcphub").setup(...)`.
 
-Just add it to your NixOS flake.nix or home-manager:
+<details>
+<summary>Flake install</summary>
+
+Add **both** inputs to your NixOS or Home Manager `flake.nix`:
 
 ```nix
 inputs = {
-mcphub-nvim.url = "github:ravitemer/mcphub.nvim";
-...
-}
+  mcp-hub.url = "github:ravitemer/mcp-hub";
+  mcphub-nvim.url = "github:ravitemer/mcphub.nvim";
+  # ...
+};
 ```
 
-To integrate mcphub.nvim to your NixOS/Home Manager nvim configs, add the following to your [neovim.plugins](https://nixos.wiki/wiki/Neovim#Installing_Plugins) or your [neovim.packages](https://nixos.wiki/wiki/Neovim#System-wide_2)
+1. Add the `mcp-hub` CLI package to `environment.systemPackages` (NixOS) or `home.packages` (Home Manager) — or pass its store path directly via `cmd`:
+
+```nix
+inputs.mcp-hub.packages."${system}".default
+```
+
+2. Add the Neovim plugin package to your `programs.neovim.plugins` (or manage `mcphub.nvim` with `lazy.nvim` while still installing `mcp-hub` via Nix):
 
 ```nix
 inputs.mcphub-nvim.packages."${system}".default
 ```
 
-and add the setup function in [lua code](https://nixos.wiki/wiki/Neovim#Note_on_Lua_plugins)
+3. Call `require("mcphub").setup()` in your Neovim Lua configuration.
 
 ### Nixvim example
 
-[Nixvim](https://github.com/nix-community/nixvim) example:
+[Nixvim](https://github.com/nix-community/nixvim) example (no global `PATH` entry required when setting `cmd`):
 
 ```nix
-{ mcphub-nvim, ... }:
+{ mcphub-nvim, mcp-hub, ... }:
 {
-extraPlugins = [mcphub-nvim];
-extraConfigLua = ''
-require("mcphub").setup()
-'';
+  extraPlugins = [ mcphub-nvim ];
+  extraConfigLua = ''
+    require("mcphub").setup({
+      cmd = "${mcp-hub}/bin/mcp-hub",
+    })
+  '';
 }
 
 # where
 {
-# For nixpkgs (not available yet)
-# ...
-
-# For flakes
-mcphub-nvim = inputs.mcphub-nvim.packages."${system}".default;
+  # From flakes:
+  mcp-hub = inputs.mcp-hub.packages."${system}".default;
+  mcphub-nvim = inputs.mcphub-nvim.packages."${system}".default;
 }
 ```
 
@@ -129,6 +150,6 @@ mcphub-nvim = inputs.mcphub-nvim.packages."${system}".default;
 <details>
 <summary>Nixpkgs install</summary>
 
-> coming...
+When `mcp-hub` and `vimPlugins.mcphub-nvim` are available in your nixpkgs channel, install both `pkgs.mcp-hub` (in `systemPackages` / `home.packages` or via `cmd = "${pkgs.mcp-hub}/bin/mcp-hub"`) and `pkgs.vimPlugins.mcphub-nvim`.
 
 </details>

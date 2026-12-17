@@ -122,14 +122,14 @@ end
 
 function M.get_hub_info(state)
     local icon = ({
-        [constants.HubState.STARTING] = "◉ ",
+        [constants.HubState.STARTING] = Text.icons.loaded .. " ",
         [constants.HubState.READY] = Text.icons.loaded .. " ",
-        [constants.HubState.RESTARTING] = "◉ ",
+        [constants.HubState.RESTARTING] = Text.icons.loaded .. " ",
         [constants.HubState.RESTARTED] = Text.icons.loaded .. " ",
-        [constants.HubState.STOPPING] = "◉ ",
-        [constants.HubState.STOPPED] = "○ ",
+        [constants.HubState.STOPPING] = Text.icons.circle .. " ",
+        [constants.HubState.STOPPED] = Text.icons.circle .. " ",
         [constants.HubState.ERROR] = Text.icons.error .. " ",
-    })[state] or "⚠ "
+    })[state] or (Text.icons.warn .. " ")
 
     local desc = ({
         [constants.HubState.STARTING] = "Starting...",
@@ -164,13 +164,13 @@ function M.get_server_status_info(status, expanded)
     return {
         icon = ({
             connected = (expanded and Text.icons.triangleDown or Text.icons.triangleRight) .. " ",
-            connecting = "◉ ",
-            restarting = "◉ ",
+            connecting = Text.icons.loaded .. " ",
+            restarting = Text.icons.loaded .. " ",
             unauthorized = Text.icons.unauthorized .. " ",
-            disconnecting = "○ ",
-            disconnected = "○ ",
-            disabled = "○ ",
-        })[status] or "⚠ ",
+            disconnecting = Text.icons.circle .. " ",
+            disconnected = Text.icons.circle .. " ",
+            disabled = Text.icons.circle .. " ",
+        })[status] or (Text.icons.warn .. " "),
 
         desc = ({
             connecting = " (connecting...)",
@@ -338,13 +338,12 @@ function M.render_server_capabilities(server, lines, current_line, server_config
         --     current_line = current_line + 1
         -- end
 
-        if
-            #server.capabilities.tools
-                + #server.capabilities.resources
-                + #server.capabilities.resourceTemplates
-                + #server.capabilities.prompts
-            == 0
-        then
+        local tools = server.capabilities.tools or {}
+        local resources = server.capabilities.resources or {}
+        local templates = server.capabilities.resourceTemplates or {}
+        local prompts = server.capabilities.prompts or {}
+
+        if #tools + #resources + #templates + #prompts == 0 then
             table.insert(
                 lines,
                 Text.pad_line(NuiLine():append("No capabilities available", Text.highlights.muted), nil, 6)
@@ -374,15 +373,9 @@ function M.render_server_capabilities(server, lines, current_line, server_config
         table.insert(lines, Text.empty_line())
         current_line = current_line + 1
 
-        if #server.capabilities.prompts > 0 then
-            local section_lines, new_line, mappings = M.render_cap_section(
-                server.capabilities.prompts,
-                "Prompts",
-                server.name,
-                "prompt",
-                current_line,
-                server_config
-            )
+        if #prompts > 0 then
+            local section_lines, new_line, mappings =
+                M.render_cap_section(prompts, "Prompts", server.name, "prompt", current_line, server_config)
             vim.list_extend(lines, section_lines)
             for _, m in ipairs(mappings) do
                 view:track_line(m.line, m.type, m.context)
@@ -391,15 +384,9 @@ function M.render_server_capabilities(server, lines, current_line, server_config
             current_line = new_line + 1
         end
         -- Tools section if any
-        if #server.capabilities.tools > 0 then
-            local section_lines, new_line, mappings = M.render_cap_section(
-                server.capabilities.tools,
-                "Tools",
-                server.name,
-                "tool",
-                current_line,
-                server_config
-            )
+        if #tools > 0 then
+            local section_lines, new_line, mappings =
+                M.render_cap_section(tools, "Tools", server.name, "tool", current_line, server_config)
             vim.list_extend(lines, section_lines)
             for _, m in ipairs(mappings) do
                 view:track_line(m.line, m.type, m.context)
@@ -409,15 +396,9 @@ function M.render_server_capabilities(server, lines, current_line, server_config
         end
 
         -- Resources section if any
-        if #server.capabilities.resources > 0 then
-            local section_lines, new_line, mappings = M.render_cap_section(
-                server.capabilities.resources,
-                "Resources",
-                server.name,
-                "resource",
-                current_line,
-                server_config
-            )
+        if #resources > 0 then
+            local section_lines, new_line, mappings =
+                M.render_cap_section(resources, "Resources", server.name, "resource", current_line, server_config)
             vim.list_extend(lines, section_lines)
             for _, m in ipairs(mappings) do
                 view:track_line(m.line, m.type, m.context)
@@ -427,9 +408,9 @@ function M.render_server_capabilities(server, lines, current_line, server_config
         end
 
         -- Resource Templates section if any
-        if #server.capabilities.resourceTemplates > 0 then
+        if #templates > 0 then
             local section_lines, new_line, mappings = M.render_cap_section(
-                server.capabilities.resourceTemplates,
+                templates,
                 "Resource Templates",
                 server.name,
                 "resourceTemplate",
@@ -454,29 +435,31 @@ end
 function M.render_server_line(server, active)
     local server_config = config_manager.get_server_config(server.name) or {}
     local is_enabled = server_config.disabled ~= true
-    if server.is_native and not is_enabled then
-        server.status = "disabled"
-    end
-    local status = M.get_server_status_info(server.status, active)
+    local effective_status = (server.is_native and not is_enabled) and "disabled" or server.status
+    local status = M.get_server_status_info(effective_status, active)
     local line = NuiLine()
-    local hl = server.status == "connected" and Text.highlights.success or status.hl
+    local hl = effective_status == "connected" and Text.highlights.success or status.hl
     line:append(status.icon, status.hl)
     line:append(server.displayName or server.name, hl)
     if server.transportType == "sse" then
-        line:append(" " .. (server.status == "connected" and Text.icons.sse or Text.icons.sse), hl)
-    else
+        line:append(" " .. Text.icons.sse, hl)
     end
 
     --INFO: when decoded from regualr mcp servers vim.NIL; for nativeservers we set nil, so check both
     -- Add error message for disconnected servers
-    if server.error ~= vim.NIL and server.error ~= nil and server.status == "disconnected" and server.error ~= "" then
+    if
+        server.error ~= vim.NIL
+        and server.error ~= nil
+        and effective_status == "disconnected"
+        and server.error ~= ""
+    then
         -- Get first line of error message
         local error_lines = Text.multiline(server.error, Text.highlights.error)
         line:append(" - ", Text.highlights.muted):append(error_lines[1], Text.highlights.error)
     end
 
     -- Add capabilities counts inline for connected servers
-    if server.status == "connected" and server.capabilities then
+    if effective_status == "connected" and server.capabilities then
         local custom_instructions = server_config.custom_instructions
         if custom_instructions and custom_instructions.text and custom_instructions.text ~= "" then
             local is_disabled = server_config.custom_instructions.disabled
@@ -584,10 +567,22 @@ function M.render_server_line(server, active)
     return line
 end
 
--- Format timestamp (could be Unix timestamp or ISO string)
+-- Format timestamp (Unix seconds, Unix milliseconds, or ISO-8601 string)
 local function format_time(timestamp)
-    -- For Unix timestamps
-    return os.date("%H:%M:%S", math.floor(timestamp / 1000))
+    local secs = nil
+    if type(timestamp) == "number" then
+        secs = timestamp > 1e11 and math.floor(timestamp / 1000) or math.floor(timestamp)
+    elseif type(timestamp) == "string" then
+        secs = utils.iso_to_timestamp(timestamp)
+    end
+    if not secs or secs <= 0 then
+        return "--:--:--"
+    end
+    return os.date("%H:%M:%S", secs)
+end
+
+local function has_log_data(data)
+    return type(data) == "table" and next(data) ~= nil
 end
 
 --- Render error lines without header
@@ -605,34 +600,73 @@ function M.render_hub_errors(error_type, detailed)
     return lines
 end
 
---- Render server entry logs without header
+--- Render server or plugin log entries without header
 ---@param entries table[] Array of log entries
+---@param opts? { expanded_ids?: table<string, boolean>, base_line?: number, on_entry_line?: fun(line_nr: number, entry: table, has_data: boolean) }
 ---@return NuiLine[] Lines
-function M.render_server_entries(entries)
+function M.render_server_entries(entries, opts)
     local lines = {}
+    opts = opts or {}
+    local expanded_ids = opts.expanded_ids or {}
+    local base_line = opts.base_line or 0
 
     if #entries > 0 then
         for _, entry in ipairs(entries) do
             if entry.timestamp and entry.message then
+                local entry_hl = Text.highlights[entry.type] or Text.highlights.muted
+                local has_data = has_log_data(entry.data)
+                local is_expanded = has_data and entry.id ~= nil and expanded_ids[entry.id] == true
+                local msg_lines = vim.split(tostring(entry.message), "\n", { plain = true })
+
                 local line = NuiLine()
+                -- Disclosure marker when structured data is inspectable
+                if opts.on_entry_line then
+                    if has_data then
+                        line:append(
+                            (is_expanded and Text.icons.triangleDown or Text.icons.triangleRight) .. " ",
+                            Text.highlights.muted
+                        )
+                    else
+                        line:append("  ", Text.highlights.muted)
+                    end
+                end
+
                 -- Add timestamp
                 line:append(string.format("[%s] ", format_time(entry.timestamp)), Text.highlights.muted)
 
-                -- Add type icon and message
-                line:append(
-                    (Text.icons[entry.type] or "•") .. " ",
-                    Text.highlights[entry.type] or Text.highlights.muted
-                )
+                -- Add type icon
+                line:append((Text.icons[entry.type] or "•") .. " ", entry_hl)
 
-                -- Add error code if present
+                -- Add error/event code if present
                 if entry.code then
-                    line:append(string.format("[Code: %s] ", entry.code), Text.highlights.muted)
+                    line:append(string.format("[%s] ", entry.code), Text.highlights.muted)
                 end
 
-                -- Add main message
-                line:append(entry.message, Text.highlights[entry.type] or Text.highlights.muted)
+                -- Add first line of message
+                line:append(msg_lines[1] or "", entry_hl)
 
                 table.insert(lines, Text.pad_line(line))
+                if opts.on_entry_line then
+                    opts.on_entry_line(base_line + #lines, entry, has_data)
+                end
+
+                -- Continuation lines for multiline messages (e.g. stderr stacks)
+                for i = 2, #msg_lines do
+                    if msg_lines[i] ~= "" or i < #msg_lines then
+                        local cont = NuiLine():append(msg_lines[i], entry_hl)
+                        table.insert(lines, Text.pad_line(cont, nil, 15))
+                    end
+                end
+
+                -- Lazily expand structured metadata only when toggled open
+                if is_expanded then
+                    local ok, encoded = pcall(vim.json.encode, entry.data)
+                    if ok and encoded then
+                        for _, json_line in ipairs(Text.render_json(encoded)) do
+                            table.insert(lines, Text.pad_line(json_line, nil, 4))
+                        end
+                    end
+                end
             end
         end
     end
@@ -713,30 +747,9 @@ local function get_workspace_time_info(workspace_details)
         local delay_ms = workspace_details.shutdownDelay
         local current_time = os.time() * 1000 -- Convert to milliseconds
 
-        -- Parse ISO time to milliseconds
-        local start_ms = 0
-        if start_time then
-            local year, month, day, hour, min, sec = start_time:match("(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
-            if year then
-                local ok, secs = pcall(os.time, {
-                    ---@diagnostic disable-next-line: assign-type-mismatch
-                    year = tonumber(year),
-                    ---@diagnostic disable-next-line: assign-type-mismatch
-                    month = tonumber(month),
-                    ---@diagnostic disable-next-line: assign-type-mismatch
-                    day = tonumber(day),
-                    hour = tonumber(hour),
-                    min = tonumber(min),
-                    sec = tonumber(sec),
-                })
-                if ok then
-                    start_ms = secs * 1000 -- Convert to milliseconds
-                else
-                    -- Fallback to current time if parsing fails
-                    start_ms = current_time
-                end
-            end
-        end
+        -- Parse ISO time to milliseconds (honoring UTC Z and timezone offsets)
+        local secs = utils.iso_to_timestamp(start_time)
+        local start_ms = secs and (secs * 1000) or current_time
 
         local elapsed = current_time - start_ms
         local remaining = math.max(0, delay_ms - elapsed)
@@ -841,7 +854,10 @@ function M.render_workspace_details(workspace_details, current_line)
     -- State information
     local state_line = NuiLine()
     state_line:append("State: ", Text.highlights.muted)
-    local state_text = workspace_details.state == "shutting_down" and ("Hub will " .. time_text) or "Active"
+    local state_text = "Active"
+    if workspace_details.state == "shutting_down" then
+        state_text = time_text == "closing..." and "Hub is closing..." or ("Hub will " .. time_text)
+    end
     local state_hl = workspace_details.state == "shutting_down" and Text.highlights.warn or Text.highlights.success
     state_line:append(state_text, state_hl)
     table.insert(lines, Text.pad_line(state_line, nil, 6))

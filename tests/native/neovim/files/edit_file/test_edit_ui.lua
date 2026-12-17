@@ -124,9 +124,12 @@ T["rejecting a new file leaves no file or parent directories"] = function()
     local path = dir .. "/nested/example.lua"
     preview_new_file(path)
     _G.child.type_keys("gr")
-    eq(vim.wait(1500, function()
-        return not _G.child.is_blocked() and _G.child.get_lines()[1] == ""
-    end), true)
+    eq(
+        vim.wait(1500, function()
+            return not _G.child.is_blocked() and _G.child.get_lines()[1] == ""
+        end),
+        true
+    )
     eq(vim.fn.filereadable(path), 0)
     eq(vim.fn.isdirectory(dir), 0)
     eq(_G.child.get_lines(), { "" })
@@ -138,9 +141,12 @@ T["accepting a new file creates its directories and saves its contents"] = funct
     local path = dir .. "/nested/example.lua"
     preview_new_file(path)
     _G.child.type_keys("ga")
-    eq(vim.wait(1500, function()
-        return vim.fn.filereadable(path) == 1
-    end), true)
+    eq(
+        vim.wait(1500, function()
+            return vim.fn.filereadable(path) == 1
+        end),
+        true
+    )
     local saved = vim.fn.readfile(path)
     vim.fn.delete(dir, "rf")
     eq(saved, { "local answer = 42", "return answer" })
@@ -377,8 +383,14 @@ T["reject_all_functionality"] = function()
     -- Use "reject all" functionality (gr)
     _G.child.type_keys("gr")
 
-    -- Wait a bit longer for the rejection to complete
-    vim.wait(200)
+    -- Wait for the rejection to complete cleanly across Neovim versions
+    eq(
+        vim.wait(1500, function()
+            return not _G.child.is_blocked()
+        end),
+        true
+    )
+    vim.wait(100)
 
     -- Get the final result
     local final_result = _G.child.lua_func(function()
@@ -688,6 +700,23 @@ T["session_completion_via_save"] = function()
     -- Verify session completed via save and changes were applied
     eq(final_result.completed, true)
     eq(final_result.current_lines[2], '    return "save_changed"')
+end
+
+T["crlf_disk_read_normalized"] = function()
+    local EditSession = require("mcphub.native.neovim.files.edit_file.edit_session")
+    local path = vim.fn.tempname()
+    local fd = assert((vim.uv or vim.loop).fs_open(path, "w", 384))
+    assert((vim.uv or vim.loop).fs_write(fd, 'function demo()\r\n    return "ok"\r\nend\r\n', 0))
+    assert((vim.uv or vim.loop).fs_close(fd))
+
+    local ok, err = pcall(function()
+        local session = EditSession.new(path, "")
+        local content = session:get_file_content(path, nil)
+        eq(content:find("\r", 1, true), nil)
+        eq(content, 'function demo()\n    return "ok"\nend\n')
+    end)
+    vim.fn.delete(path)
+    assert(ok, err)
 end
 
 return T

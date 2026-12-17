@@ -9,7 +9,6 @@ function M.get_keymap_info(mode, lhs, buffer)
     local maps = vim.api.nvim_buf_get_keymap(buffer, mode)
     for _, map in ipairs(maps) do
         if map.lhs == lhs then
-            vim.notify("Found keymap: " .. lhs .. " in buffer " .. buffer, vim.log.levels.INFO)
             return map
         end
     end
@@ -31,6 +30,7 @@ function M.restore_keymap(mode, lhs, buffer, original_map)
             nowait = original_map.nowait == 1,
             silent = original_map.silent == 1,
             expr = original_map.expr == 1,
+            remap = original_map.noremap == 0,
         }
 
         if original_map.callback then
@@ -48,7 +48,7 @@ end
 ---@return table<string, table|nil> Table of original keymap info
 function M.store_original_keymaps(mode, keys, buffer)
     local original_maps = {}
-    for lhs, _ in pairs(keys) do
+    for _, lhs in pairs(keys) do
         original_maps[lhs] = M.get_keymap_info(mode, lhs, buffer)
     end
     return original_maps

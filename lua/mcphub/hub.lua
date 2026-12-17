@@ -14,6 +14,39 @@ local native = require("mcphub.native")
 local prompt_utils = require("mcphub.utils.prompt")
 local utils = require("mcphub.utils")
 
+local function auth_file(port)
+    local xdg = vim.env.XDG_STATE_HOME
+    local base = (xdg and xdg ~= "") and xdg or vim.fs.joinpath(vim.fn.expand("~"), ".local", "state")
+    return vim.fs.joinpath(base, "mcp-hub", "auth", tostring(port) .. ".header")
+end
+
+local function url_encode(str)
+    return (
+        tostring(str):gsub("([^%w%-_%.~])", function(c)
+            return string.format("%%%02X", string.byte(c))
+        end)
+    )
+end
+
+local function access_args(hub)
+    if hub.server_url then
+        local valid, reason = require("mcphub.utils.remote").validate(hub.setup_opts)
+        if not valid then
+            return nil, reason
+        end
+    end
+    local args = { "--no-location", "--globoff" }
+    if not hub.server_url then
+        vim.list_extend(args, { "--noproxy", "*", "--header", "@" .. auth_file(hub.port) })
+    else
+        vim.list_extend(
+            args,
+            { "--proto", "=https", "--no-insecure", "--header", "@" .. hub.setup_opts.remote_auth_file }
+        )
+    end
+    return args
+end
+
 -- Default timeouts
 local CONNECT_TIMEOUT = 1000 -- 1s for curl to connect to localhost
 local TOOL_TIMEOUT = 60000 -- 60s for tool calls
@@ -57,6 +90,7 @@ function MCPHub:new(opts)
         is_owner = false,
         is_shutting_down = false,
         is_starting = false,
+        _executing_count = 0,
         mcp_request_timeout = opts.mcp_request_timeout or MCP_REQUEST_TIMEOUT,
         on_ready = opts.on_ready or function() end,
         on_error = opts.on_error or function() end,
@@ -69,30 +103,38 @@ function MCPHub:new(opts)
     return instance
 end
 
---- Resolve context (workspace vs global) for the current directory
---- @return MCPHub.JobContext|nil Context information or nil on error
-function MCPHub:resolve_context()
-    if not State.config.workspace.enabled then
-        return self:_resolve_global_context()
+--- Resolve asynchronously so the review popup can use ordinary editor keys.
+--- @param done fun(context?: MCPHub.JobContext)
+function MCPHub:resolve_context(done)
+    if self.server_url then
+        return done({ port = self.port, config_files = {}, is_workspace_mode = false, remote = true })
+    end
+    local workspace = State.config.workspace
+    local cwd = vim.fn.getcwd()
+    local info = workspace.enabled and workspace_utils.find_workspace_config(workspace.look_for, cwd)
+    if not info then
+        return done(self:_resolve_global_context())
     end
 
-    return self:_resolve_workspace_context()
+    local request = {}
+    self.workspace_review = request
+    require("mcphub.utils.workspace_trust").review(info.config_file, function(digest)
+        if self.workspace_review ~= request then
+            return
+        end
+        self.workspace_review = nil
+        if vim.fn.getcwd() ~= cwd then
+            return self:resolve_context(done)
+        end
+        if not digest or not State.config.workspace.enabled then
+            return done(self:_resolve_global_context())
+        end
+        done(self:_resolve_workspace_context(info, digest))
+    end)
 end
 
---- Resolve workspace-specific context
---- @return MCPHub.JobContext|nil Workspace context or nil to fall back to global
-function MCPHub:_resolve_workspace_context()
+function MCPHub:_resolve_workspace_context(workspace_info, digest)
     local cwd = vim.fn.getcwd()
-
-    -- Find workspace config
-    local workspace_info = workspace_utils.find_workspace_config(State.config.workspace.look_for, cwd)
-
-    if not workspace_info then
-        -- No workspace config found, fall back to global mode
-        log.debug("No workspace config found, falling back to global mode")
-        return self:_resolve_global_context()
-    end
-
     log.debug("Found workspace config" .. vim.inspect(workspace_info))
 
     local port
@@ -145,24 +187,26 @@ function MCPHub:_resolve_workspace_context()
         cwd = workspace_info.root_dir or cwd,
         config_files = config_files,
         is_workspace_mode = true,
+        workspace_digest = digest,
         workspace_root = workspace_info.root_dir or cwd,
         existing_hub = existing_hub, -- Include hub info from cache
     }
 end
 
---- Resolve global context (original behavior)
+--- Resolve global context (runs hub in a fixed user-owned directory)
 --- @return MCPHub.JobContext Global context
 function MCPHub:_resolve_global_context()
-    local cwd = vim.fn.getcwd()
+    local editor_cwd = vim.fn.getcwd()
     local port = self.setup_opts.port
     -- For global mode, port will always be the one provided in setup_opts, so we can get the existing hub using that
     local existing_hub = workspace_utils.get_workspace_hub_info(port)
     return {
         port = port,
-        cwd = cwd,
+        cwd = editor_cwd,
+        hub_cwd = require("mcphub.utils.workspace_trust").global_hub_cwd(),
         config_files = { self.config },
         is_workspace_mode = false,
-        workspace_root = cwd,
+        workspace_root = editor_cwd,
         existing_hub = existing_hub,
     }
 end
@@ -242,7 +286,7 @@ function MCPHub:_start_server_with_context(context)
     vim.list_extend(args, {
         "--auto-shutdown",
         "--shutdown-delay",
-        self.shutdown_delay or 0,
+        tostring(self.shutdown_delay or 0),
         "--watch",
     })
 
@@ -261,57 +305,142 @@ function MCPHub:_start_server_with_context(context)
             vim.notify("Failed to serialize global_env: " .. json_env, vim.log.levels.WARN)
         end
     end
+    local spawn_cwd = context.hub_cwd or context.cwd
     job_env = vim.tbl_extend("force", vim.fn.environ(), { CWD = context.cwd }, job_env or {})
 
+    job_env.MCP_HUB_WORKSPACE_SHA256 = context.workspace_digest
+    log.info(
+        string.format(
+            "Starting local hub on port %s (%s)",
+            tostring(context.port),
+            context.is_workspace_mode and "workspace" or "global"
+        )
+    )
     log.debug("Starting server with context" .. vim.inspect({
         port = context.port,
         cwd = context.cwd,
+        hub_cwd = spawn_cwd,
         config_files = context.config_files,
         is_workspace_mode = context.is_workspace_mode,
     }))
 
+    local exited = false
+    local startup_stderr = {}
+    local last_startup_error = nil
+    local server_job
     ---@diagnostic disable-next-line: missing-fields
-    self.server_job = Job:new({
+    server_job = Job:new({
         command = self.cmd,
         args = args,
-        cwd = context.cwd, -- Set working directory
+        cwd = spawn_cwd, -- Run global hub in a fixed user-owned directory; workspace root only after approval
         env = job_env, -- Pass environment variables
         hide = true,
+        enable_recording = false,
         on_stderr = vim.schedule_wrap(function(_, data)
             if data then
+                if self.is_starting and #startup_stderr < 200 then
+                    table.insert(startup_stderr, data)
+                end
                 log.debug("Server stderr:" .. data)
             end
         end),
         on_start = vim.schedule_wrap(function()
-            self:connect_sse()
+            local function wait_for_listener(remaining)
+                if exited or server_job ~= self.server_job or not self.is_starting then
+                    return
+                end
+                if remaining == 0 then
+                    self:handle_hub_stopped("Local hub did not become available", 1, server_job)
+                    return
+                end
+                if vim.fn.filereadable(auth_file(context.port)) == 1 then
+                    self:check_server(function(running, _, compatible, reason)
+                        if exited or server_job ~= self.server_job or not self.is_starting then
+                            return
+                        end
+                        if running and not compatible then
+                            self:handle_hub_stopped(reason, 1, server_job)
+                        elseif running then
+                            self:connect_sse()
+                        else
+                            vim.defer_fn(function()
+                                wait_for_listener(remaining - 1)
+                            end, 100)
+                        end
+                    end)
+                else
+                    vim.defer_fn(function()
+                        wait_for_listener(remaining - 1)
+                    end, 100)
+                end
+            end
+            wait_for_listener(100)
         end),
-        on_stdout = vim.schedule_wrap(function(_, _)
-            -- if data then
-            --     log.debug("Server stdout:" .. data)
-            -- end
+        on_stdout = vim.schedule_wrap(function(_, data)
+            if not self.is_starting or type(data) ~= "string" or data == "" then
+                return
+            end
+            local ok, parsed = pcall(vim.json.decode, data)
+            if ok and type(parsed) == "table" and parsed.type == "error" and type(parsed.message) == "string" then
+                last_startup_error = log.redact(parsed.message)
+            end
         end),
         on_exit = vim.schedule_wrap(function(j, code)
-            local stderr = table.concat(j:stderr_result() or {}, "\n")
-            log.debug("Server process exited with code " .. code .. " and stderr: " .. stderr)
+            local stderr = table.concat(startup_stderr, "\n")
+            log.debug("Server process exited with code " .. tostring(code) .. " and stderr: " .. stderr)
+            if j ~= self.server_job or not self.is_starting then
+                return
+            end
+            exited = true
             if stderr:match("EADDRINUSE") then
-                -- The on_start's self:connect_sse() will handle this case
-                log.debug("Port taken, trying to connect...")
+                log.debug("Port taken, checking running listener...")
+                self:check_server(function(running, _, compatible, reason)
+                    if j ~= self.server_job or not self.is_starting then
+                        return
+                    end
+                    if running and compatible then
+                        self:connect_sse()
+                    elseif running then
+                        self:handle_hub_stopped(reason, 1, j)
+                    else
+                        self:handle_hub_stopped(
+                            string.format(
+                                "Port %s is already in use by another process. Stop that process or configure a different port.",
+                                tostring(context.port)
+                            ),
+                            1,
+                            j
+                        )
+                    end
+                end)
             else
-                -- This is causing issues when switching workspaces frequently even when we check for server_job
-                -- sse_job's on_exit will anyway takes care of showing stopped status in case the mcp-hub was stopped externally
-                -- local err_msg = "Server process exited with code " .. code
-                -- self:handle_hub_stopped(err_msg .. "\n" .. stderr, code, j)
+                local detail = last_startup_error and (": " .. last_startup_error) or ""
+                self:handle_hub_stopped(
+                    string.format(
+                        "Local hub exited during startup (code %s)%s. Run :checkhealth mcphub and check the hub log.",
+                        tostring(code),
+                        detail
+                    ),
+                    1,
+                    j
+                )
             end
         end),
     })
 
-    self.server_job:start()
+    self.server_job = server_job
+    server_job:start()
 end
 
 --- Start the MCP Hub server
-function MCPHub:start()
+function MCPHub:start(resolved_context)
     if self.is_starting then
         vim.notify("MCP Hub is starting", vim.log.levels.WARN)
+        return
+    end
+    local valid, reason = require("mcphub.utils.remote").validate(self.setup_opts)
+    if not valid then
+        self:handle_hub_stopped(reason)
         return
     end
     log.debug("Starting hub")
@@ -321,14 +450,24 @@ function MCPHub:start()
     self.is_restarting = false
     self.is_starting = true
 
-    -- Resolve context (workspace vs global)
-    local context = self:resolve_context()
+    if resolved_context then
+        return self:_start_context(resolved_context)
+    end
+    self:resolve_context(function(context)
+        self:_start_context(context)
+    end)
+end
+
+function MCPHub:_start_context(context)
     if not context then
         self:handle_hub_stopped("Failed to resolve hub context")
         return
     end
 
     -- Update state with resolved context
+    self.compatibility_error = nil
+    self.server_job = nil
+    self.is_owner = false
     State.current_hub = context
     self.port = context.port -- Update our port for this session
 
@@ -344,19 +483,29 @@ function MCPHub:start()
     native.setup(config.native_servers)
     self:fire_servers_updated()
 
-    -- Step 3: Check if server is already running on the resolved port and is of same version in cases of plugin updated
-    self:check_server(function(is_running, is_our_server, is_same_version)
-        if is_running then
-            if not is_our_server then
-                self:handle_hub_stopped("Port in use by non-MCP Hub server")
-                return
-            end
-            if not is_same_version then
-                log.debug("Existing server is not of same version, restarting")
-                vim.notify("mcp-hub version mismatch. Restarting hub...", vim.log.levels.INFO)
+    -- An incompatible listener may belong to another editor. Never restart it,
+    -- except when it is our own compatible hub running an older reviewed workspace revision.
+    self:check_server(function(is_running, is_ours, compatible, reason, digest_mismatch)
+        if is_running and not compatible then
+            if not self.server_url and is_ours and digest_mismatch then
+                log.debug("Workspace revision approved; restarting verified hub with updated digest")
                 self:handle_same_port_different_config(context)
                 return
             end
+            self:handle_hub_stopped(reason)
+            return
+        end
+        if self.server_url then
+            if is_running then
+                log.info("Connecting to remote hub: " .. self.server_url)
+                self:connect_sse()
+            else
+                self.compatibility_error = "Remote hub unavailable. Check server_url, TLS trust and remote_auth_file."
+                self:handle_hub_stopped(self.compatibility_error)
+            end
+            return
+        end
+        if is_running then
             if not context.existing_hub then
                 log.debug(
                     "Port available but no existing hub info, might be due to changed config files, starting new server"
@@ -369,16 +518,16 @@ function MCPHub:start()
             if context.existing_hub and context.existing_hub.config_files then
                 local config_matches = vim.deep_equal(context.existing_hub.config_files, context.config_files)
                 if config_matches then
-                    log.debug("Config files match, connecting to existing server")
+                    log.info(string.format("Connecting to existing hub on port %s", tostring(context.port)))
                     self:connect_sse()
                 else
-                    log.debug("Config files changed, restarting server")
+                    log.info(string.format("Config files changed on port %s; restarting hub", tostring(context.port)))
                     vim.notify("Config files changed. Restarting hub...", vim.log.levels.INFO)
                     self:handle_same_port_different_config(context)
                 end
             else
                 -- No config info available (backwards compatibility)
-                log.debug("No config info in cache, connecting to existing server")
+                log.info(string.format("Connecting to existing hub on port %s", tostring(context.port)))
                 self:connect_sse()
             end
             return
@@ -391,52 +540,51 @@ end
 
 --- Handle directory changes - reconnect to appropriate workspace hub
 function MCPHub:handle_directory_change()
-    if not State.config.workspace.enabled then
+    if self.server_url or not State.config.workspace.enabled then
         return
     end
 
-    log.debug("Directory changed, checking if workspace hub should change")
-
-    -- Resolve new context for current directory
-    local new_context = self:resolve_context()
-    if not new_context then
-        log.warn("Failed to resolve context after directory change")
+    -- The current review will re-resolve if its directory changes.
+    if self.workspace_review then
         return
     end
-
-    -- Compare with current context
-    local current_context = State.current_hub
-    if not current_context then
-        log.debug("No current hub context, starting new hub")
-        self:start()
-        return
-    end
-
-    -- Check if we need to switch hubs
-    local needs_switch = false
-    local reason = ""
-
-    if tostring(new_context.port) ~= tostring(current_context.port) then
-        needs_switch = true
-        reason = string.format("port change (%s -> %s)", current_context.port, new_context.port)
-    end
-
-    if needs_switch then
-        log.debug("Switching hub due to: " .. reason)
-        -- self:restart(nil, reason)
+    self:resolve_context(function(context)
+        if not context then
+            return
+        end
+        local current = State.current_hub
+        if
+            current
+            and tostring(context.port) == tostring(current.port)
+            and context.workspace_digest == current.workspace_digest
+            and vim.deep_equal(context.config_files, current.config_files)
+        then
+            return
+        end
+        if self.is_starting then
+            log.debug("Skipping directory switch while hub is already starting")
+            return
+        end
+        log.info(
+            string.format(
+                "Switching workspace hub to port %s (%s)",
+                tostring(context.port),
+                tostring(context.workspace_root or context.cwd)
+            )
+        )
         self:stop_sse()
-        vim.schedule(function()
-            self:start()
-        end)
-    else
-        log.debug("No hub switch needed - context unchanged")
-    end
+        self:start(context)
+    end)
 end
 
 function MCPHub:handle_hub_ready()
     self.ready = true
     self.is_restarting = false
     self.is_starting = false
+    log.info(
+        self.server_url and ("Connected to remote hub: " .. self.server_url)
+            or string.format("Hub ready on port %s", tostring(self.port))
+    )
     self:_update_global_state()
     self.on_ready(self)
     self:update_servers()
@@ -476,18 +624,17 @@ function MCPHub:handle_hub_stopped(msg, code, server_job)
         local err = Error("SERVER", Error.Types.SERVER.SERVER_START, msg)
         State:add_error(err)
         self.on_error(tostring(err))
+    else
+        log.info(msg or "Hub stopped")
     end
     self:_clean_up()
 end
 
 --- Check if server is running and handle connection
---- @param callback fun(is_running:boolean, is_our_server:boolean, is_same_version:boolean) Callback function to handle the result
+--- @param callback fun(is_running:boolean, is_our_server:boolean, compatible:boolean, reason?:string) Callback function to handle the result
 function MCPHub:check_server(callback)
     log.debug("Checking Server")
-    if self:is_ready() then
-        return callback(true, true, true)
-    end
-    -- Quick health check
+    -- A directory change may have selected a different listener. Always check it.
     local opts = {
         timeout = 3000,
         skip_ready_check = true,
@@ -498,16 +645,9 @@ function MCPHub:check_server(callback)
             log.debug("Error while get health in check_server")
             callback(false, false, false)
         else
-            local is_hub_server = response and response.server_id == "mcp-hub" and response.status == "ok"
-            local is_same_version = response and response.version == version.REQUIRED_NODE_VERSION.string
-            log.debug(
-                string.format(
-                    "Got health response in check_server, is_hub_server (%s), is_same_version (%s) ",
-                    tostring(is_hub_server),
-                    tostring(is_same_version)
-                )
-            )
-            callback(true, is_hub_server, is_same_version) -- Running but may not be our server
+            local result = version.check_hub(response, (State.current_hub or {}).workspace_digest)
+            self.compatibility_error = result.message
+            callback(true, result.ours == true, result.ok, result.message, result.digest_mismatch == true)
         end
     end
     return self:get_health(opts)
@@ -551,7 +691,6 @@ end
 ---@param name any
 ---@param _ any
 function MCPHub:authorize_mcp_server(name, _)
-    -- local authUrl = self:get_server(name)["authorizationUrl"]
     self:api_request("POST", "servers/authorize", {
         body = {
             server_name = name,
@@ -559,7 +698,7 @@ function MCPHub:authorize_mcp_server(name, _)
         callback = function(response, _)
             --Errors will be handled automatically
             if response and response.authorizationUrl then
-                vim.notify("Opening Authorization URL: " .. response.authorizationUrl, vim.log.levels.INFO)
+                vim.notify("Opening authorization page", vim.log.levels.INFO)
             else
                 vim.notify("No Authorization URL found for server: " .. name, vim.log.levels.WARN)
             end
@@ -573,18 +712,30 @@ end
 ---@return table?, string? If no callback is provided, returns response and error
 function MCPHub:start_mcp_server(name, opts)
     opts = opts or {}
-    if not self:update_server_config(name, {
-        disabled = false,
-    }) then
-        return
-    end
     local is_native = native.is_native_server(name)
+    local config_source = (not self.server_url and not is_native) and config_manager.get_config_source(name) or nil
+    local is_pinned_project = config_manager.is_pinned_project_file(config_source)
+    if
+        not self.server_url
+        and not is_pinned_project
+        and not self:update_server_config(name, {
+            disabled = false,
+        })
+    then
+        if opts.callback then
+            opts.callback(nil, "Failed to update server configuration")
+        end
+        return nil, "Failed to update server configuration"
+    end
     if is_native then
         local server = is_native
         server:start()
         State:emit("servers_updated", {
             hub = self,
         })
+        if opts.callback then
+            opts.callback(server, nil)
+        end
     else
         for i, server in ipairs(State.server_state.servers) do
             if server.name == name then
@@ -593,10 +744,22 @@ function MCPHub:start_mcp_server(name, opts)
             end
         end
 
+        if is_pinned_project then
+            vim.notify(
+                string.format(
+                    "Starting '%s' for this session. Reviewed project file (%s) is read-only to prevent unreviewed changes; edit it directly and re-approve to persist.",
+                    name,
+                    vim.fn.fnamemodify(config_source, ":t")
+                ),
+                vim.log.levels.INFO,
+                { title = "MCPHub" }
+            )
+        end
+
         --only if we want to send a curl request (otherwise file watch and sse events autoupdates)
         --This is needed in cases where users need to start the server and need to be sure if it is started or not rather than depending on just file watching
         --Note: this will update the config in the state in the backend which will not trigger file change event as this is sometimes updated before the file change event is triggered so the backend explicitly sends SubscriptionEvent with type servers_updated. which leads to "no signigicant changes" notification as well as "servers updated" notification as we send this explicitly.
-        if opts.via_curl_request then
+        if self.server_url or is_pinned_project or opts.via_curl_request then
             -- Call start endpoint
             self:api_request("POST", "servers/start", {
                 body = {
@@ -609,6 +772,8 @@ function MCPHub:start_mcp_server(name, opts)
                     end
                 end,
             })
+        elseif opts.callback then
+            opts.callback({ status = "ok" }, nil)
         end
     end
     State:notify_subscribers({
@@ -623,19 +788,31 @@ end
 ---@return table|nil, string|nil If no callback is provided, returns response and error
 function MCPHub:stop_mcp_server(name, disable, opts)
     opts = opts or {}
-
-    if not self:update_server_config(name, {
-        disabled = disable or false,
-    }) then
-        return
-    end
     local is_native = native.is_native_server(name)
+    local config_source = (not self.server_url and not is_native) and config_manager.get_config_source(name) or nil
+    local is_pinned_project = config_manager.is_pinned_project_file(config_source)
+
+    if
+        not self.server_url
+        and not is_pinned_project
+        and not self:update_server_config(name, {
+            disabled = disable or false,
+        })
+    then
+        if opts.callback then
+            opts.callback(nil, "Failed to update server configuration")
+        end
+        return nil, "Failed to update server configuration"
+    end
     if is_native then
         local server = is_native
         server:stop()
         State:emit("servers_updated", {
             hub = self,
         })
+        if opts.callback then
+            opts.callback(server, nil)
+        end
     else
         for i, server in ipairs(State.server_state.servers) do
             if server.name == name then
@@ -644,8 +821,20 @@ function MCPHub:stop_mcp_server(name, disable, opts)
             end
         end
 
+        if is_pinned_project then
+            vim.notify(
+                string.format(
+                    "Stopping '%s' for this session. Reviewed project file (%s) is read-only to prevent unreviewed changes; edit it directly and re-approve to persist.",
+                    name,
+                    vim.fn.fnamemodify(config_source, ":t")
+                ),
+                vim.log.levels.INFO,
+                { title = "MCPHub" }
+            )
+        end
+
         --only if we want to send a curl request (otherwise file watch and sse events autoupdates)
-        if opts.via_curl_request then
+        if self.server_url or is_pinned_project or opts.via_curl_request then
             -- Call stop endpoint
             self:api_request("POST", "servers/stop", {
                 query = disable and {
@@ -661,6 +850,8 @@ function MCPHub:stop_mcp_server(name, disable, opts)
                     end
                 end,
             })
+        elseif opts.callback then
+            opts.callback({ status = "ok" }, nil)
         end
     end
     State:notify_subscribers({
@@ -675,7 +866,7 @@ end
 --- @param opts? {parse_response?: boolean, callback?: fun(res: MCPResponseOutput? ,err: string?), request_options?: MCPRequestOptions, timeout?: number } Optional callback(response: table|nil, error?: string) and timeout in ms (default 60s)
 --- @return {messages : {role:"user"| "assistant"|"system", output: MCPResponseOutput}[]}|nil, string|nil If no callback is provided, returns response and error
 function MCPHub:get_prompt(server_name, prompt_name, args, opts)
-    opts = opts or {}
+    opts = vim.tbl_extend("force", {}, opts or {})
     if opts.callback then
         local original_callback = opts.callback
         opts.callback = function(response, err)
@@ -702,12 +893,22 @@ function MCPHub:get_prompt(server_name, prompt_name, args, opts)
         prompt = prompt_name,
     })
     local arguments = args or vim.empty_dict()
-    if vim.islist(arguments) or vim.isarray(arguments) then
+    if vim.islist(arguments) or (vim.isarray and vim.isarray(arguments)) then
         if #arguments == 0 then
             arguments = vim.empty_dict()
         else
-            log.error("Arguments should be a dictionary, but got a list.")
-            return
+            local err = "Arguments should be a dictionary, but got a list."
+            log.error(err)
+            if opts.callback then
+                opts.callback(nil, err)
+                return
+            end
+            utils.fire("MCPHubPromptEnd", {
+                server = server_name,
+                prompt = prompt_name,
+                success = false,
+            })
+            return nil, err
         end
     end
     --make sure we have an object
@@ -715,7 +916,7 @@ function MCPHub:get_prompt(server_name, prompt_name, args, opts)
     local is_native = native.is_native_server(server_name)
     if is_native then
         local server = is_native
-        local result, err = server:get_prompt(prompt_name, args, opts)
+        local result, err = server:get_prompt(prompt_name, arguments, opts)
         if opts.callback == nil then
             utils.fire("MCPHubPromptEnd", {
                 server = server_name,
@@ -759,7 +960,7 @@ end
 --- @param opts? {parse_response?: boolean, callback?: fun(res: MCPResponseOutput? ,err: string?), request_options?: MCPRequestOptions, timeout?: number } Optional callback(response: table|nil, error?: string) and timeout in ms (default 60s)
 --- @return MCPResponseOutput?, string? If no callback is provided, returns response and error
 function MCPHub:call_tool(server_name, tool_name, args, opts)
-    opts = opts or {}
+    opts = vim.tbl_extend("force", {}, opts or {})
     if opts.callback then
         local original_callback = opts.callback
         opts.callback = function(response, err)
@@ -786,19 +987,30 @@ function MCPHub:call_tool(server_name, tool_name, args, opts)
         tool = tool_name,
     })
     local arguments = args or vim.empty_dict()
-    if vim.islist(arguments) or vim.isarray(arguments) then
+    if vim.islist(arguments) or (vim.isarray and vim.isarray(arguments)) then
         if #arguments == 0 then
             arguments = vim.empty_dict()
         else
-            log.error("Arguments should be a dictionary, but got a list.")
-            return
+            local err = "Arguments should be a dictionary, but got a list."
+            log.error(err)
+            if opts.callback then
+                opts.callback(nil, err)
+                return
+            end
+            utils.fire("MCPHubToolEnd", {
+                server = server_name,
+                tool = tool_name,
+                response = prompt_utils.parse_tool_response(nil),
+                success = false,
+            })
+            return nil, err
         end
     end
     -- Check native servers first
     local is_native = native.is_native_server(server_name)
     if is_native then
         local server = is_native
-        local result, err = server:call_tool(tool_name, args, opts)
+        local result, err = server:call_tool(tool_name, arguments, opts)
         if opts.callback == nil then
             utils.fire("MCPHubToolEnd", {
                 server = server_name,
@@ -844,7 +1056,7 @@ end
 --- @param opts? {parse_response?: boolean, callback?: fun(res: MCPResponseOutput? ,err: string?), request_options?: MCPRequestOptions, timeout?: number } Optional callback(response: table|nil, error?: string) and timeout in ms (default 60s)
 --- @return MCPResponseOutput?, string? If no callback is provided, returns response and error
 function MCPHub:access_resource(server_name, uri, opts)
-    opts = opts or {}
+    opts = vim.tbl_extend("force", {}, opts or {})
     if opts.callback then
         local original_callback = opts.callback
         opts.callback = function(response, err)
@@ -921,7 +1133,7 @@ function MCPHub:api_request(method, path, opts)
     opts = opts or {}
     local callback = opts.callback
     -- the url of the mcp-hub server if it is hosted somewhere (e.g. https://mydomain.com)
-    local base_url = self.server_url or string.format("http://localhost:%d", self.port)
+    local base_url = self.server_url or string.format("http://127.0.0.1:%d", self.port)
     --remove any trailing slashes
     base_url = base_url:gsub("/+$", "")
 
@@ -930,18 +1142,26 @@ function MCPHub:api_request(method, path, opts)
     if opts.query then
         local params = {}
         for k, v in pairs(opts.query) do
-            table.insert(params, k .. "=" .. v)
+            table.insert(params, url_encode(k) .. "=" .. url_encode(v))
         end
-        url = url .. "?" .. table.concat(params, "&")
+        if #params > 0 then
+            url = url .. "?" .. table.concat(params, "&")
+        end
     end
 
-    local raw = {}
+    local raw, auth_error = access_args(self)
+    if not raw then
+        if callback then
+            callback(nil, auth_error)
+        end
+        return nil, auth_error
+    end
     vim.list_extend(raw, {
         "--connect-timeout",
-        tostring(vim.fn.floor(CONNECT_TIMEOUT / 1000)),
+        tostring(math.max(1, math.ceil(CONNECT_TIMEOUT / 1000))),
     })
     if opts.timeout then
-        local timeout_seconds = tostring(vim.fn.floor((opts.timeout or TOOL_TIMEOUT) / 1000))
+        local timeout_seconds = tostring(math.max(1, math.ceil((opts.timeout or TOOL_TIMEOUT) / 1000)))
         vim.list_extend(raw, {
             "--max-time",
             timeout_seconds,
@@ -990,9 +1210,15 @@ function MCPHub:api_request(method, path, opts)
         end
     end
 
+    -- Keep raw request bodies and auth header flags out of error objects and logs.
+    local error_context = {
+        method = method,
+        path = path,
+    }
+
     -- Process response
     local function process_response(response)
-        local curl_error = handlers.ResponseHandlers.handle_curl_error(response, request_opts)
+        local curl_error = handlers.ResponseHandlers.handle_curl_error(response, error_context)
         if curl_error then
             State:add_error(curl_error)
             if callback then
@@ -1003,7 +1229,7 @@ function MCPHub:api_request(method, path, opts)
             end
         end
 
-        local http_error = handlers.ResponseHandlers.handle_http_error(response, request_opts)
+        local http_error = handlers.ResponseHandlers.handle_http_error(response, error_context)
         if http_error then
             State:add_error(http_error)
             if callback then
@@ -1014,7 +1240,7 @@ function MCPHub:api_request(method, path, opts)
             end
         end
 
-        local result, parse_error = handlers.ResponseHandlers.parse_json(response.body, request_opts)
+        local result, parse_error = handlers.ResponseHandlers.parse_json(response.body, error_context)
         if parse_error then
             State:add_error(parse_error)
             if callback then
@@ -1185,6 +1411,7 @@ function MCPHub:remove_server_config(server_name)
 end
 
 function MCPHub:stop()
+    self.workspace_review = nil
     self.is_shutting_down = true
     -- Stop SSE connection
     self:stop_sse()
@@ -1202,15 +1429,21 @@ function MCPHub:connect_sse()
         return
     end
     local buffer = ""
-    local base_url = self.server_url or string.format("http://localhost:%d", self.port)
+    local base_url = self.server_url or string.format("http://127.0.0.1:%d", self.port)
     base_url = base_url:gsub("/+$", "")
+
+    local raw, auth_error = access_args(self)
+    if not raw then
+        return self:handle_hub_stopped(auth_error)
+    end
 
     -- Create SSE connection
     ---@diagnostic disable-next-line: missing-fields
-    local sse_job = Job:new({
+    local sse_job
+    sse_job = Job:new({
         command = "curl",
         enable_recording = false,
-        args = {
+        args = vim.list_extend(raw, {
             "--silent",
             "--show-error",
             "--no-buffer",
@@ -1223,13 +1456,13 @@ function MCPHub:connect_sse()
             "--keepalive-time",
             "60",
             base_url .. "/api/events",
-        },
+        }),
         on_stdout = vim.schedule_wrap(function(_, data)
-            if data ~= nil then
-                buffer = buffer .. data .. "\n"
+            if self.sse_job == sse_job and data ~= nil then
+                buffer = buffer .. data:gsub("\r", "") .. "\n"
 
                 while true do
-                    local event_end = buffer:find("\n\n")
+                    local event_end = buffer:find("\n\n", 1, true)
                     if not event_end then
                         break
                     end
@@ -1237,19 +1470,23 @@ function MCPHub:connect_sse()
                     local event_str = buffer:sub(1, event_end - 1)
                     buffer = buffer:sub(event_end + 2)
 
-                    local event = event_str:match("^event: (.-)\n")
-                    local data_line = event_str:match("\ndata: ([^\r\n]+)")
-
-                    if event and data_line then
-                        local success, decoded = utils.json_decode(data_line)
-                        if success then
-                            log.trace(string.format("SSE event: %s", event))
-                            handlers.SSEHandlers.handle_sse_event(event, decoded, self)
-                        else
-                            log.warn(string.format("Failed to decode SSE data: %s", data_line))
-                        end
+                    if vim.trim(event_str) == "" or event_str:match("^:") then
+                        -- Skip empty keepalive blocks and SSE comment frames
                     else
-                        log.warn(string.format("Malformed SSE event: %s", event_str))
+                        local event = event_str:match("^event: (.-)\n") or event_str:match("\nevent: (.-)\n")
+                        local data_line = event_str:match("\ndata: ([^\n]+)") or event_str:match("^data: ([^\n]+)")
+
+                        if event and data_line then
+                            local success, decoded = utils.json_decode(data_line)
+                            if success then
+                                log.trace(string.format("SSE event: %s", event))
+                                handlers.SSEHandlers.handle_sse_event(event, decoded, self)
+                            else
+                                log.warn(string.format("Failed to decode SSE data: %s", data_line))
+                            end
+                        else
+                            log.warn(string.format("Malformed SSE event: %s", event_str))
+                        end
                     end
                 end
             end
@@ -1258,6 +1495,9 @@ function MCPHub:connect_sse()
             log.debug("SSE STDERR: " .. tostring(data))
         end),
         on_exit = vim.schedule_wrap(function(_, code)
+            if self.sse_job ~= sse_job then
+                return
+            end
             log.debug("SSE JOB exited with " .. tostring(code))
             self.sse_job = nil
             self:handle_hub_stopped("SSE connection failed with code " .. tostring(code), code)
@@ -1271,9 +1511,11 @@ end
 
 --- Stop SSE connection
 function MCPHub:stop_sse()
-    if self.sse_job then
-        self.sse_job:shutdown(0)
-        self.sse_job = nil
+    self.ready = false
+    local previous = self.sse_job
+    self.sse_job = nil
+    if previous then
+        previous:shutdown(0)
     end
 end
 
@@ -1306,6 +1548,7 @@ end
 function MCPHub:handle_hub_restarting()
     --for non owner client
     self.is_restarting = true
+    log.info("Restarting MCP Hub")
     State:update({
         errors = {
             items = {},
@@ -1334,13 +1577,30 @@ function MCPHub:handle_same_port_different_config(context)
                     error = err,
                 })
                 State:add_error(restart_err)
-                vim.notify(
-                    "Failed to restart MCP Hub while trying to stop mcp-hub running on port " .. context.port,
-                    vim.log.levels.ERROR
+                self:handle_hub_stopped(
+                    "Failed to restart MCP Hub while trying to stop mcp-hub running on port " .. tostring(context.port)
                 )
                 return
             end
-            self:_start_server_with_context(context)
+            local function wait_for_port_release(remaining)
+                if not self.is_starting then
+                    return
+                end
+                if workspace_utils.is_port_available(context.port) then
+                    self:_start_server_with_context(context)
+                    return
+                end
+                if remaining == 0 then
+                    self:handle_hub_stopped(
+                        "Previous MCP Hub on port " .. tostring(context.port) .. " did not exit in time for restart."
+                    )
+                    return
+                end
+                vim.defer_fn(function()
+                    wait_for_port_release(remaining - 1)
+                end, 100)
+            end
+            wait_for_port_release(50)
         end,
         skip_ready_check = true,
     })
@@ -1350,17 +1610,39 @@ end
 --- @param callback function|nil Optional callback to execute after restart
 --- @param reason string|nil Optional reason for the restart
 function MCPHub:restart(callback, reason)
+    if self.server_url then
+        if self.is_starting then
+            if callback then
+                callback(false)
+            end
+            return
+        end
+        self:stop_sse()
+        self:start()
+        if callback then
+            callback(true)
+        end
+        return
+    end
     if not self:ensure_ready() then
-        return self:start()
+        self:start()
+        if callback then
+            callback(true)
+        end
+        return
     end
     if self.is_restarting then
         vim.notify("MCP Hub is already restarting.", vim.log.levels.WARN)
+        if callback then
+            callback(false)
+        end
         return
     end
     self.is_restarting = true
     self:api_request("POST", "hard-restart", {
         callback = function(_, err)
             if err then
+                self.is_restarting = false
                 local restart_err = Error("SERVER", Error.Types.SERVER.RESTART, "Hard restart failed", {
                     error = err,
                 })
@@ -1630,6 +1912,7 @@ function MCPHub:get_marketplace_catalog(opts)
     -- Make request with market-specific error handling
     return self:api_request("GET", "marketplace", {
         query = query,
+        timeout = opts.timeout,
         callback = function(response, err)
             if err then
                 local market_err = Error(
@@ -1644,6 +1927,9 @@ function MCPHub:get_marketplace_catalog(opts)
                         status = "error",
                     },
                 }, "marketplace")
+                if opts.callback then
+                    opts.callback(nil, err)
+                end
                 return
             end
 
@@ -1657,6 +1943,9 @@ function MCPHub:get_marketplace_catalog(opts)
                     },
                 },
             }, "marketplace")
+            if opts.callback then
+                opts.callback(response, nil)
+            end
         end,
     })
 end
@@ -1671,11 +1960,12 @@ end
 function MCPHub:_setup_global_state_tracking()
     local group = vim.api.nvim_create_augroup("mcphub_global_state", { clear = true })
 
-    -- Track tool/resource/prompt execution
+    -- Track tool/resource/prompt execution with a refcount so concurrent calls stay accurate
     vim.api.nvim_create_autocmd("User", {
         group = group,
         pattern = { "MCPHubToolStart", "MCPHubResourceStart", "MCPHubPromptStart" },
         callback = function()
+            self._executing_count = (self._executing_count or 0) + 1
             vim.g.mcphub_executing = true
         end,
     })
@@ -1684,7 +1974,8 @@ function MCPHub:_setup_global_state_tracking()
         group = group,
         pattern = { "MCPHubToolEnd", "MCPHubResourceEnd", "MCPHubPromptEnd" },
         callback = function()
-            vim.g.mcphub_executing = false
+            self._executing_count = math.max(0, (self._executing_count or 0) - 1)
+            vim.g.mcphub_executing = self._executing_count > 0
         end,
     })
 end

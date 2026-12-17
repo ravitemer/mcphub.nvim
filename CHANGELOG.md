@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.0.0] - 2026-12-17
+
+### Breaking Changes
+
+- **Paired Backend Upgrade Required**: Requires `mcp-hub` `>= 5.0.0, < 6.0.0` with local authentication support (`local-auth-v1`). Upgrade `mcphub.nvim` and `mcp-hub` together — do not mix `6.x`/`4.x` and `7.x`/`5.x`.
+- **Node.js `>= 22.0.0` & Neovim `>= 0.10.0` (LuaJIT)**: Raised the documented and tested Node.js requirement to `>= 22.0.0` (verified on Node 22, 24, and 26) and verified Neovim `0.10.4` and `0.11.5`.
+- **Opt-In Workspace Discovery**: `workspace.enabled` now defaults to `false`. Set `workspace = { enabled = true }` to opt in; each new or modified project config opens a read-only review popup before loading.
+- **Authenticated Remote Hubs (`server_url`)**: Plain HTTP `server_url` is rejected. Remote hubs require `https://` behind an authenticated operator gateway plus a private `remote_auth_file` (`0600`).
+- **External MCP Clients**: Bare `http://localhost:37373/mcp` URLs are replaced by the `:MCPHubClientConfig` stdio launcher popup.
+
+### Added
+
+- **Interactive Workspace Trust Review**: Read-only preview popup showing the exact project config file before startup, MCPHub-scoped approval/denial storage by path + SHA-256 fingerprint, session-scoped toggling (`t`) of reviewed project servers without mutating the pinned file on disk, `:MCPHubForgetWorkspace` command, and a quiet one-time dismissible upgrade hint in `:MCPHub`.
+- **Interactive External Client Configuration Popup (`:MCPHubClientConfig`)**: Two-tab modal (`<Tab>` / `1` / `2`) generating copyable JSON for **Stdio Bridge** (local & remote `--stdio`) and **Direct SSE** (remote VM / VS Code / Cursor behind an HTTPS gateway), with inline setup guidance and without copying live credentials.
+- **3-Tab Logs/Issues View & 5-Tab Help View**: Redesigned the `:MCPHub` Logs tab into **Hub Logs**, **Plugin Logs**, and **Issues** with SSE `log_history` replay and severity filters, and rebuilt the `?` Help view into 5 structured subtabs (`Quick Start`, `Workspaces`, `Security`, `Clients`, `Troubleshooting`).
+- **Unified Compatibility & Safe Bundled Installer**: Shared version/capability probe across startup, `:checkhealth mcphub`, live hub reuse, and `bundled_build.lua`; installs exact pinned `mcp-hub@5.0.0` into a staged sibling directory and atomically activates only after verification, preserving the previous copy on failure.
+- **CodeCompanion v18, v19 & v20 Compatibility (#275, #278, #280, #292)**: Updated the CodeCompanion extension to support v18, v19, and v20 (`v20.6.0+`, including `v`-prefixed tags) — including structured `chat:add_tool_output(tool, { content = ... })`, `chat:add_image_message` fallback with unique image IDs, `chat.prompt:add` for slash commands with prompt deduplication, open `tool_input` schema (`additionalProperties = true`), 64-character hash-capped tool names, `codecompanion_chat_input` syntax highlighting, readable `mcp:<server>:<name>` resource IDs (with `_2`, `_3` deduplication), dynamic custom instructions, and nil-safe `interactions`/`strategies` resource registration (`editor_context` and `variables`).
+- **Live Marketplace Search**: Pressing `/` in Marketplace browse mode opens a live as-you-type search bar with plain substring matching and stable deterministic sorting.
+- **Configurable / Plain-Unicode Icons (#272)**: Added `ui.use_nerd_fonts = false` (plain Unicode/ASCII fallback with zero Nerd Font PUA glyphs) and optional `ui.icons` overrides across the UI, `edit_file` hints, and lualine extension.
+- **Approval Window Events**: Emit `MCPHubApprovalWindowOpened` and `MCPHubApprovalWindowClosed` user events for custom integrations (#236).
+- **Private Security Reporting & Maintainer Release Tooling**: Added `SECURITY.md`, `RELEASING.md`, `scripts/release.sh`, and expanded cross-platform CI (`Neovim 0.10.x` + `0.11.x`, `stylua`, `:helptags`, VitePress docs build).
+
+### Fixed
+
+- **Global Hub Working-Directory Isolation**: Start the global `mcp-hub` process and CLI probe in a dedicated user-owned state directory (`stdpath("state")/mcphub/global`, `0700`) instead of `vim.fn.getcwd()`, preventing package runners such as `npx` from resolving untrusted repository `node_modules` while continuing to expose Neovim's working directory via `${CWD}`.
+- **Approval & Chat Extension Hardening**: Fixed `extensions/shared.lua` so the global `ga` toggle works consistently, custom `auto_approve` functions are authoritative over `servers.json`, and invalid/array JSON arguments are rejected cleanly; hardened Avante (`mcp_tool()` deterministic order, nil-safe callbacks, `on_cancel`, dense slash command removal without nil holes), CopilotChat (`isError` propagation, `@server_tool` docs, 64-character hash-capped names #243), and Lualine (lazy icon loading, status init, `:help mcphub.nvim-extensions-lualine-integration` tag).
+- **Core, JSON & Startup Diagnostics**: Refcounted `vim.g.mcphub_executing` across overlapping tool calls; fixed Neovim `0.10`-safe array checks; made `utils.pretty_json` / `format_json_string` lossless without turning `{}` into `[]`; preserved empty per-server `env`/`headers`/`dev`/`custom_instructions` objects as `vim.empty_dict()` when writing `servers.json`; surfaced local hub startup JSON errors directly in `:MCPHub`; fixed `BufWipeout` `E937` in popup cleanup.
+- **Prompt Argument Input Window Border & Neovim 0.10 Compatibility (#246, #238, #250, #252)**: Added a `rounded` border fallback in `multiline_input` and `confirm` whenever `vim.o.winborder` is unavailable, empty, or `"none"`, restoring visible argument-name titles and footers while still respecting custom `winborder` values on Neovim `0.11+`.
+- **Port Conflict, Crash Recovery & Branch-Switch Recovery (#239)**: Fast-fail with an actionable message when another process occupies the configured port; fixed dead-PID detection (`uv.kill` return values) and macOS/BSD `SO_REUSEADDR` port probing; replaced `plenary.path:parent()` workspace traversal with `vim.fs` for Windows compatibility; cleanly restart verified workspace hubs after approving a modified project file (e.g., after `git checkout`).
+- **Windows & Neovim 0.11+ `edit_file` Fixes (#274)**: Normalized `\r\n` disk reads in `EditSession:get_file_content()`, added `nowait = true` to `ga`/`gr` hunk keymaps to avoid Neovim `0.11+` LSP `gr*` prefix stalls, fixed pure-deletion hunk handling and keymap restoration, and prevented saving unsaved drafts when all hunks are rejected.
+- **Timezone-Accurate Timestamps & Shutdown Countdown**: Fixed `iso_to_timestamp()` / `iso_to_relative_time()` and workspace shutdown countdown rendering in `renderer.lua` to honor UTC (`Z`) and explicit `±HH:MM` ISO-8601 offsets, and fixed `"Hub is closing..."` wording.
+- **Log & Error Redaction & SSE Safety (#296)**: Stripped raw request bodies and header flags from API error objects, redacted tokens/OAuth parameters in `log.lua` with `0600` log files, and stopped recording unbounded stderr output on the long-lived SSE job.
+- **Native Servers & Chat Fixes**: Fixed fast-event scheduling, immediate native server availability (#260), symlink handling in workspace resources (#268), buffer cleanup (#263), CodeCompanion `additionalProperties` (#264), and multiline `nofile` buftype (#232).
+- **Documentation, Sponsors & Built-in Help (#269, #297)**: Overhauled `README.md`, `doc/**`, `CONTRIBUTING.md`, and VitePress Sponsors (adding a reusable "Sponsor MCPHub" CTA card and updating past/individual sponsors), fixed NixOS Flake/Nixvim installation docs and the MCP expansion typo in `lua/mcphub/native/README.md`, rebuilt `doc/mcphub.txt` (`97` `:helptags`, `0` errors), and expanded MiniTest coverage to `211` cases across `15` groups.
+
 ## [6.2.0] - 2025-07-31
 
 ### Added

@@ -10,25 +10,28 @@ local utils = require("mcphub.utils")
 ---@return table|nil { root_dir = "/path", config_file = "/path/.vscode/mcp.json" } or nil
 function M.find_workspace_config(look_for_patterns, start_dir)
     start_dir = start_dir or vim.fn.getcwd()
+    local current_dir = vim.fs.normalize(start_dir)
 
-    local current_dir = path:new(start_dir)
-    local parent_dir = current_dir:parent()
-    -- Search upward until we hit the root
-    while current_dir and tostring(current_dir) ~= tostring(parent_dir) do
+    -- Search upward until we hit the filesystem root
+    while current_dir and current_dir ~= "" do
         -- Check each pattern in order
         for _, pattern in ipairs(look_for_patterns) do
-            local config_file = current_dir / pattern
-            if config_file:exists() then
+            local config_file = vim.fs.joinpath(current_dir, pattern)
+            local stat = uv.fs_stat(config_file)
+            if stat and stat.type == "file" then
                 return {
-                    root_dir = tostring(current_dir),
-                    config_file = tostring(config_file),
+                    root_dir = current_dir,
+                    config_file = config_file,
                 }
             end
         end
 
         -- Move up one directory
+        local parent_dir = vim.fs.dirname(current_dir)
+        if not parent_dir or parent_dir == current_dir then
+            break
+        end
         current_dir = parent_dir
-        parent_dir = current_dir:parent()
     end
 
     return nil
@@ -59,10 +62,11 @@ function M.is_port_available(port)
         return false
     end
 
-    local success = handle:bind("127.0.0.1", port)
+    local bound = handle:bind("127.0.0.1", port)
+    local listening = bound == 0 and handle:listen(1, function() end) or nil
     handle:close()
 
-    return success
+    return listening == 0
 end
 
 ---Find next available port starting from generated port
@@ -117,7 +121,8 @@ function M.get_workspace_cache_path()
     end
 
     -- Otherwise use XDG-compliant path
-    local state_home = os.getenv("XDG_STATE_HOME") or vim.fs.joinpath(home, ".local", "state")
+    local xdg_state = os.getenv("XDG_STATE_HOME")
+    local state_home = (xdg_state and xdg_state ~= "") and xdg_state or vim.fs.joinpath(home, ".local", "state")
     local cache_dir = vim.fs.joinpath(state_home, "mcp-hub")
     return vim.fs.joinpath(cache_dir, "workspaces.json")
 end
@@ -150,16 +155,13 @@ end
 ---@param pid number Process ID to check
 ---@return boolean True if process is running
 function M.is_process_running(pid)
-    if not pid or type(pid) ~= "number" then
+    if not pid or type(pid) ~= "number" or pid <= 0 then
         return false
     end
 
-    -- Use kill with signal 0 to check if process exists
-    local success = pcall(function()
-        uv.kill(pid, 0)
-    end)
-
-    return success
+    -- uv.kill returns 0 when alive or (nil, err_code) when dead/inaccessible.
+    local ok, ret, err = pcall(uv.kill, pid, 0)
+    return ok and (ret == 0 or err == "EPERM")
 end
 
 ---Get active hub info for a workspace
@@ -182,16 +184,26 @@ function M.get_workspace_hub_info(port)
     return entry
 end
 
+local function normalize_path_list(paths)
+    local out = {}
+    for i, p in ipairs(paths or {}) do
+        out[i] = type(p) == "string" and vim.fs.normalize(p) or p
+    end
+    return out
+end
+
 -- Enhanced function to find matching hub by workspace + config
 function M.find_matching_workspace_hub(workspace_path, config_files)
     local cache = M.read_workspace_cache()
+    local target_workspace = vim.fs.normalize(workspace_path)
+    local target_configs = normalize_path_list(config_files)
 
     -- Search through ALL cache entries (keyed by port now)
-    for port_str, entry in pairs(cache) do
-        -- Check if workspace matches
-        if entry.cwd == workspace_path then
+    for _, entry in pairs(cache) do
+        -- Check if workspace matches (normalized across Windows/POSIX separators)
+        if type(entry.cwd) == "string" and vim.fs.normalize(entry.cwd) == target_workspace then
             -- Check if config files match
-            if vim.deep_equal(entry.config_files or {}, config_files) then
+            if vim.deep_equal(normalize_path_list(entry.config_files), target_configs) then
                 -- Check if process is still running
                 if M.is_process_running(entry.pid) then
                     return {

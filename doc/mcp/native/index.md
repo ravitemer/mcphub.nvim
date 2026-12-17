@@ -135,7 +135,7 @@ Here's a real example from MCPHub's built-in Neovim server that demonstrates the
 mcphub.add_resource("neovim", {
     name = "Diagnostics: Current File",
     description = "Get diagnostics for current file",
-    uri = "neovim://diagnostics/current",
+    uri = "neovim://diagnostics/buffer",
     mimeType = "text/plain",
     handler = function(req, res)
         -- Get editor context

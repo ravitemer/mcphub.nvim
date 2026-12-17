@@ -77,6 +77,7 @@ local State = {
         ---@type LogEntry[]
         entries = {}, -- Chronological server output entries
     },
+    _log_seq = 0,
 
     -- State management
     last_update = 0,
@@ -283,30 +284,89 @@ function State:remove_all_event_listeners(event)
     self.event_subscribers[event] = {}
 end
 
+local MAX_SERVER_OUTPUT = 500
+
+---@param entry LogEntry
+---@return LogEntry|nil
+function State:_build_server_output_entry(entry)
+    if not entry or not entry.type or not entry.message then
+        return nil
+    end
+
+    local ts = entry.timestamp
+    if type(ts) == "number" then
+        if ts > 1e11 then
+            ts = math.floor(ts / 1000)
+        end
+    else
+        ts = os.time()
+    end
+
+    self._log_seq = (self._log_seq or 0) + 1
+    return {
+        id = "hub:" .. tostring(self._log_seq),
+        type = entry.type, -- info/warn/error/debug
+        message = entry.message, -- The actual message
+        code = entry.code, -- Optional structured code
+        timestamp = ts, -- Unix timestamp in seconds
+        data = entry.data, -- Optional extra data
+    }
+end
+
 ---@param entry LogEntry
 function State:add_server_output(entry)
-    if not entry or not entry.type or not entry.message then
+    local item = self:_build_server_output_entry(entry)
+    if not item then
         return
     end
 
-    -- Ensure entry has timestamp
-    entry.timestamp = entry.timestamp or vim.loop.now()
-
-    table.insert(self.server_output.entries, {
-        type = entry.type, -- info/warn/error/debug
-        message = entry.message, -- The actual message
-        timestamp = entry.timestamp,
-        data = entry.data, -- Optional extra data
-    })
+    table.insert(self.server_output.entries, item)
 
     -- Keep reasonable history
-    if #self.server_output.entries > 1000 then
+    if #self.server_output.entries > MAX_SERVER_OUTPUT then
         table.remove(self.server_output.entries, 1)
     end
 
     self:notify_subscribers({
         logs = true,
     }, "logs")
+end
+
+---@param entries LogEntry[]
+function State:add_server_output_batch(entries)
+    if type(entries) ~= "table" or #entries == 0 then
+        return
+    end
+
+    local seen = {}
+    for _, existing in ipairs(self.server_output.entries) do
+        local key =
+            string.format("%s|%s|%s", tostring(existing.timestamp), tostring(existing.type), tostring(existing.message))
+        seen[key] = true
+    end
+
+    local added = 0
+    for _, entry in ipairs(entries) do
+        local item = self:_build_server_output_entry(entry)
+        if item then
+            local key = string.format("%s|%s|%s", tostring(item.timestamp), tostring(item.type), tostring(item.message))
+            if not seen[key] then
+                seen[key] = true
+                table.insert(self.server_output.entries, item)
+                added = added + 1
+            end
+        end
+    end
+
+    while #self.server_output.entries > MAX_SERVER_OUTPUT do
+        table.remove(self.server_output.entries, 1)
+    end
+
+    if added > 0 then
+        self:notify_subscribers({
+            logs = true,
+        }, "logs")
+    end
 end
 
 ---@param status string
@@ -349,5 +409,11 @@ function State:notify_subscribers(changes, update_type)
         callback(self, changes)
     end
 end
+
+log.set_on_entry(function()
+    State:notify_subscribers({
+        plugin_logs = true,
+    }, "logs")
+end)
 
 return State

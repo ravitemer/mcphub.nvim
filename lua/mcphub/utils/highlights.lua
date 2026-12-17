@@ -46,9 +46,9 @@ M.groups = {
     diff_delete = "MCPHubDiffDelete", -- Content being removed
 }
 
--- Get highlight attributes from a highlight group
+-- Get resolved highlight attributes from a highlight group (following links)
 local function get_hl_attrs(name)
-    local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name })
+    local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
     if not ok or not hl then
         return {}
     end
@@ -133,10 +133,6 @@ function M.apply_highlights()
             bg = "NONE",
             fg = warn_color,
         },
-        [M.groups.warn] = {
-            bg = "NONE",
-            fg = warn_color,
-        },
         [M.groups.warn_italic] = {
             bg = "NONE",
             fg = warn_color,
@@ -183,7 +179,7 @@ function M.apply_highlights()
         [M.groups.json_string] = "String",
         [M.groups.json_number] = "Number",
         [M.groups.json_boolean] = "Boolean",
-        [M.groups.json_null] = "keyword",
+        [M.groups.json_null] = "Keyword",
         [M.groups.json_punctuation] = "Delimiter",
 
         -- Markdown highlights

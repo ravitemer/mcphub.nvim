@@ -241,6 +241,7 @@ MCPHub adds several extra keys for each server automatically from the UI:
             "disabled_tools": ["expensive-tool"],
             "disabled_resources": ["resource://large-data"],
             "disabled_resourceTemplates": ["resource://{type}/{id}"],
+            "disabled_prompts": ["verbose-prompt"],
             "autoApprove": ["safe-tool", "read-only-tool"],
             "custom_instructions": {
                 "disabled": false,
@@ -266,9 +267,10 @@ The `autoApprove` field allows fine-grained control over which tools are automat
 | `[]` or omitted | No auto-approval (show confirmation dialog) | `"autoApprove": []` |
 
 **Notes:**
-- Resources are always auto-approved by default (no explicit configuration needed)
+- Model-initiated resource access via `access_mcp_resource` follows your `auto_approve` setting (and `"autoApprove": true` at the server level)
 - Auto-approval only applies to enabled servers and enabled tools
 - You can toggle auto-approval from the UI using the `a` keymap on servers or individual tools
+- Reviewed project config files (`.mcphub/servers.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) are treated as read-only by the UI to preserve SHA-256 verification. Toggling a project server with `t` applies for the current session; to persist changes, open the Config tab (`C`), press `e` to edit the file, and restart (`R`) to review and approve the update.
 
 
 ### VS Code Format Example

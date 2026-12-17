@@ -276,11 +276,10 @@ function MainView:handle_workspace_kill(context)
         })
 
         if confirmed and not cancelled then
-            -- Kill the process
-            local success = pcall(function()
-                local uv = vim.loop or vim.uv
-                uv.kill(workspace_details.pid, "sigterm")
-            end)
+            -- Kill the process (uv.kill returns 0 on success or nil, err on failure)
+            local uv = vim.uv or vim.loop
+            local ok, ret = pcall(uv.kill, workspace_details.pid, "sigterm")
+            local success = ok and ret == 0
 
             if success then
                 vim.notify(
@@ -347,6 +346,9 @@ function MainView:handle_delete()
         utils.confirm_and_delete_server(server_name)
     elseif type == "workspace" and context then
         self:handle_workspace_kill(context)
+    elseif type == "workspace_optin_notice" then
+        require("mcphub.utils.workspace_trust").dismiss_optin_notice()
+        self:draw()
     end
 end
 
@@ -412,7 +414,8 @@ function MainView:handle_action(line_override, context_override)
                 end
             end
         elseif context.status == "unauthorized" then
-            local authUrl = State.hub_instance:get_server(context.name)["authorizationUrl"]
+            local server = State.hub_instance and State.hub_instance:get_server(context.name)
+            local authUrl = server and server.authorizationUrl
             if not authUrl then
                 return vim.notify("No authorization URL found for server " .. context.name, vim.log.levels.ERROR)
             end
@@ -437,6 +440,9 @@ function MainView:handle_action(line_override, context_override)
         if cap_pos then
             vim.api.nvim_win_set_cursor(0, cap_pos)
         end
+    elseif type == "workspace_optin_notice" then
+        require("mcphub.utils.workspace_trust").dismiss_optin_notice()
+        self:draw()
     elseif (type == "tool" or type == "resource" or type == "resourceTemplate" or type == "prompt") and context then
         if context.disabled then
             return
@@ -953,15 +959,14 @@ function MainView:render_servers(line_offset)
             is_auto_approve_enabled and "ON" or "OFF",
             is_auto_approve_enabled and Text.highlights.success or Text.highlights.muted
         )
-    right_section
-        :append(" | ", Text.highlights.muted)
-        :append(Text.icons.tower, Text.highlights.success)
-        :append(" Port: ", Text.highlights.success)
-        :append(tostring(State.current_hub.port or "N/A"), Text.highlights.success)
+    right_section:append(" | ", Text.highlights.muted):append(Text.icons.tower, Text.highlights.success):append(
+        State.config.server_url and " HTTPS" or (" Port: " .. tostring(State.current_hub.port or "N/A")),
+        Text.highlights.success
+    )
 
     -- Calculate padding needed between sections
     local total_content_width = left_section:width() + right_section:width()
-    local padding = width - total_content_width
+    local padding = math.max(1, width - total_content_width)
 
     -- Combine sections with padding
     local header_line = NuiLine():append(left_section):append(string.rep(" ", padding)):append(right_section)
@@ -975,7 +980,13 @@ function MainView:render_servers(line_offset)
     table.insert(lines, self:divider())
     current_line = current_line + 1
 
-    current_line = renderer.render_servers_grouped(State.server_state.servers, lines, current_line, self)
+    if State.config.server_url then
+        local remote_lines
+        remote_lines, current_line = self:render_servers_section("Remote hub", State.server_state.servers, current_line)
+        vim.list_extend(lines, remote_lines)
+    else
+        current_line = renderer.render_servers_grouped(State.server_state.servers, lines, current_line, self)
+    end
 
     -- -- Add server creation options
     -- table.insert(
@@ -998,7 +1009,7 @@ function MainView:render_servers(line_offset)
     current_line = current_line + 1
 
     -- Native servers section header
-    table.insert(lines, Text.pad_line(NuiLine():append("" .. " Native Servers", Text.highlights.title)))
+    table.insert(lines, Text.pad_line(NuiLine():append(Text.icons.lua .. " Native Servers", Text.highlights.title)))
     current_line = current_line + 1
 
     -- Render Native servers first
@@ -1036,34 +1047,39 @@ end
 function MainView:after_enter()
     View.after_enter(self)
 
-    local line_count = vim.api.nvim_buf_line_count(self.ui.buffer)
+    if not (self.ui.window and vim.api.nvim_win_is_valid(self.ui.window)) then
+        return
+    end
+    local line_count = math.max(1, vim.api.nvim_buf_line_count(self.ui.buffer))
     -- Restore appropriate cursor position
     if self.active_capability then
         local cap_pos = self.cursor_positions.capability_line or self.active_capability:get_cursor_position()
         if cap_pos then
-            local new_pos = { math.min(cap_pos[1], line_count), cap_pos[2] }
-            vim.api.nvim_win_set_cursor(0, new_pos)
+            local new_pos = { math.max(1, math.min(cap_pos[1], line_count)), math.max(0, cap_pos[2] or 0) }
+            pcall(vim.api.nvim_win_set_cursor, self.ui.window, new_pos)
         end
     else
         -- In browse mode, restore last browse position with column
         if self.cursor_positions.browse_mode then
             local new_pos = {
-                math.min(self.cursor_positions.browse_mode[1], line_count),
-                self.cursor_positions.browse_mode[2] or 2,
+                math.max(1, math.min(self.cursor_positions.browse_mode[1], line_count)),
+                math.max(0, self.cursor_positions.browse_mode[2] or 2),
             }
-            vim.api.nvim_win_set_cursor(0, new_pos)
+            pcall(vim.api.nvim_win_set_cursor, self.ui.window, new_pos)
         end
     end
 end
 
 function MainView:before_leave()
-    -- Store appropriate position based on current mode
-    if self.active_capability then
-        -- In capability mode, store full position
-        self.cursor_positions.capability_line = vim.api.nvim_win_get_cursor(0)
-    else
-        -- In browse mode, store full position
-        self.cursor_positions.browse_mode = vim.api.nvim_win_get_cursor(0)
+    if self.ui.window and vim.api.nvim_win_is_valid(self.ui.window) then
+        -- Store appropriate position based on current mode
+        if self.active_capability then
+            -- In capability mode, store full position
+            self.cursor_positions.capability_line = vim.api.nvim_win_get_cursor(self.ui.window)
+        else
+            -- In browse mode, store full position
+            self.cursor_positions.browse_mode = vim.api.nvim_win_get_cursor(self.ui.window)
+        end
     end
 
     View.before_leave(self)
@@ -1119,6 +1135,19 @@ function MainView:render()
     -- Workspaces section
     vim.list_extend(lines, self:render_workspaces(#lines))
 
+    -- Quiet, one-time dismissible upgrade hint when project discovery is off.
+    if require("mcphub.utils.workspace_trust").should_show_optin_notice(State.config) then
+        table.insert(lines, Text.empty_line())
+        local hint_line = NuiLine():append(Text.icons.hint .. " ", Text.highlights.info):append(
+            "Project configs are opt-in (workspace.enabled = true). See :help mcphub.nvim-workspaces",
+            Text.highlights.muted
+        )
+        table.insert(lines, Text.pad_line(hint_line))
+        self:track_line(#lines, "workspace_optin_notice", {
+            hint = "[<l>/<CR>/d Dismiss]",
+        })
+    end
+
     return lines
 end
 
@@ -1126,6 +1155,9 @@ end
 ---@param line_offset number Current line number
 ---@return NuiLine[] Lines for workspaces section
 function MainView:render_workspaces(line_offset)
+    if State.config.server_url then
+        return {}
+    end
     return renderer.render_workspaces_section(line_offset, self)
 end
 return MainView

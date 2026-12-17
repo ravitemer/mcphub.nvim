@@ -1,4 +1,5 @@
-*mcphub.nvim.txt*        For NVIM v0.10.0        Last change: 2025 December 12
+*mcphub.nvim.txt*
+                             For NVIM v0.10.0    Last change: 2026 December 17
 
 ==============================================================================
 Table of Contents                              *mcphub.nvim-table-of-contents*
@@ -16,16 +17,28 @@ Table of Contents                              *mcphub.nvim-table-of-contents*
   - Binary mcp-hub Options  |mcphub.nvim-configuration-binary-mcp-hub-options|
   - Chat-Plugin Related Options|mcphub.nvim-configuration-chat-plugin-related-options|
   - Plugin Options                  |mcphub.nvim-configuration-plugin-options|
-4. MCP Servers                                       |mcphub.nvim-mcp-servers|
+4. Workspaces                                         |mcphub.nvim-workspaces|
+  - Upgrading an existing setup|mcphub.nvim-workspaces-upgrading-an-existing-setup|
+  - Why Workspaces?                   |mcphub.nvim-workspaces-why-workspaces?|
+  - How It Works                         |mcphub.nvim-workspaces-how-it-works|
+  - Configuration                       |mcphub.nvim-workspaces-configuration|
+  - Example Setup                       |mcphub.nvim-workspaces-example-setup|
+  - UI Overview                           |mcphub.nvim-workspaces-ui-overview|
+  - Workspace Actions               |mcphub.nvim-workspaces-workspace-actions|
+  - Troubleshooting                   |mcphub.nvim-workspaces-troubleshooting|
+5. MCP Servers                                       |mcphub.nvim-mcp-servers|
   - MCP Config File                  |mcphub.nvim-mcp-servers-mcp-config-file|
   - Lua MCP Servers                  |mcphub.nvim-mcp-servers-lua-mcp-servers|
-5. Extensions                                         |mcphub.nvim-extensions|
+6. Extensions                                         |mcphub.nvim-extensions|
   - Avante Integration             |mcphub.nvim-extensions-avante-integration|
   - CodeCompanion Integration|mcphub.nvim-extensions-codecompanion-integration|
   - CopilotChat Integration   |mcphub.nvim-extensions-copilotchat-integration|
   - Lualine Integration           |mcphub.nvim-extensions-lualine-integration|
-6. Other                                                   |mcphub.nvim-other|
-7. Links                                                   |mcphub.nvim-links|
+7. Other                                                   |mcphub.nvim-other|
+  - API Reference                            |mcphub.nvim-other-api-reference|
+  - How It Works                              |mcphub.nvim-other-how-it-works|
+  - Troubleshooting                        |mcphub.nvim-other-troubleshooting|
+8. Links                                                   |mcphub.nvim-links|
 
 ==============================================================================
 1. What is MCP HUB?                             *mcphub.nvim-what-is-mcp-hub?*
@@ -85,34 +98,62 @@ SERVERS MANAGER ~
     1. **Management API** (default: `http://localhost:37373/api`):- Used by this plugin to manage MCP servers
     - Start/stop servers, execute tools, access resources
     - Handle real-time server events
-    2. **Unified MCP Endpoint** (`http://localhost:37373/mcp`):- A single MCP server that other MCP clients can connect to
-    - Exposes ALL capabilities from ALL managed servers
-    - Automatically namespaces capabilities to prevent conflicts
-    - Use this endpoint in Claude Desktop, Cline, or any MCP client
+    2. **Unified MCP endpoint** for external clients- Exposes managed server capabilities under names such as `filesystem__search`
+    - Uses a separate credential from the editor’s management API
 
-For example, instead of configuring each MCP client with multiple servers:
 
->json
-    {
-        "mcpServers" : {
-            "filesystem": { ... },
-            "search": { ... },
-            "database": { ... }
-        }
-    }
-<
+CONNECT ANOTHER MCP CLIENT ~
 
-Just configure them to use MCP Hub’s unified endpoint:
+1. Open `:MCPHub` and confirm that the expected servers are running.
+2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON for the current hub. Use **<Tab>** (or `1` / `2`, `h` / `l`) to switch between **Stdio Bridge** (recommended for local clients) and **Direct SSE** (for remote VMs or clients like VS Code / Cursor without a local `mcp-hub` install). Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying.
+3. Replace any old unauthenticated `http://localhost:37373/mcp` entry in your app. Keep other servers. Adapt the outer `mcpServers` key if your app uses a different format (e.g., `"servers"` in VS Code `mcp.json`). Reconnect the app.
+
+**Local clients (Stdio Bridge — Tab 1):**
 
 >json
     {
-        "mcpServers" : {
-            "Hub": {
-                "url" : "http://localhost:37373/mcp"  
-            }
+      "mcpServers": {
+        "Hub": {
+          "command": "mcp-hub",
+          "args": ["--stdio", "--port", "37373"]
         }
+      }
     }
 <
+
+**Remote VM / VS Code / Cursor without local mcp-hub (Direct SSE — Tab 2):**
+
+When `mcp-hub` runs on a remote VM behind an authenticating HTTPS reverse proxy
+(Caddy/Nginx) that forwards `GET /mcp` and `POST /messages` to
+`127.0.0.1:<port>` with the host’s `<port>.mcp.header`, clients that support
+custom headers can connect directly:
+
+>json
+    {
+      "mcpServers": {
+        "Hub": {
+          "type": "sse",
+          "url": "https://hub.example/mcp",
+          "headers": {
+            "Authorization": "Bearer <gateway-client-token>"
+          }
+        }
+      }
+    }
+<
+
+Only connect trusted clients. They can use the exposed tools. The local stdio
+bridge needs an already running hub and reads a fresh client credential
+(`<port>.mcp.header`) each time it starts, so you do not have to update tokens
+after restarts. Reconnect after a hub restart and check any interrupted
+operation before retrying it.
+
+For global or custom installs, make the matching `mcp-hub` executable available
+to the app. Custom command arguments are never exported. Bundled installs use a
+launcher in the plugin that follows the current bundle. Regenerate the entry if
+Node, the plugin location or the project port changes. See remote hubs
+</configuration#server_url> for gateway requirements and remote `server_url`
+setup.
 
 
 USAGE ~
@@ -137,9 +178,9 @@ offer deep Neovim integration.
 
 WORKSPACE-AWARE CONFIGURATION ~
 
-MCP Hub automatically detects project-local configuration files
-(`.mcphub/servers.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) and creates
-isolated hub instances for each workspace. This enables:
+MCP Hub uses your global configuration by default. Enable workspaces
+</workspace> to discover project files and review them in Neovim before loading
+their servers. Each approved workspace has its own hub instance.
 
 - **Project-specific servers**: `mcp-server-filesystem` with project paths, `mcp-language-server` with project-specific LSP configurations
 - **Isolated environments**: Each project gets its own hub instance and server processes
@@ -159,10 +200,10 @@ CHAT INTEGRATIONS ~
 
 FEATURE SUPPORT MATRIX   *mcphub.nvim-what-is-mcp-hub?-feature-support-matrix*
 
-  ---------------------------------------------------------------------------------
+  ------------------------------------------------------------------------------------------
   Category             Feature              Support            Details
-  -------------------- -------------------- ------------------ --------------------
-  Capabilities                                                 
+  -------------------- -------------------- ------------------ -----------------------------
+  Capabilities
 
                        Tools                ✅                 Full support
 
@@ -171,109 +212,107 @@ FEATURE SUPPORT MATRIX   *mcphub.nvim-what-is-mcp-hub?-feature-support-matrix*
                        Resources            ✅                 Full support
 
                        🔔 Resource List     ✅                 Real-time updates
-                       Changed                                 
+                       Changed
 
                        Resource Templates   ✅                 URI templates
 
                        Prompts              ✅                 Full support
 
                        🔔 Prompts List      ✅                 Real-time updates
-                       Changed                                 
+                       Changed
 
                        Roots                ❌                 Not supported
 
                        Sampling             ❌                 Not supported
 
-  MCP Server                                                   
-  Transports                                                   
+  MCP Server
+  Transports
 
-                       Streamable-HTTP      ✅                 Primary transport
-                                                               protocol for remote
-                                                               servers
-
-                       SSE                  ✅                 Fallback transport
+                       Streamable-HTTP      ✅                 Primary transport protocol
                                                                for remote servers
 
-                       STDIO                ✅                 For local servers
+                       SSE                  ✅                 Fallback transport for remote
+                                                               servers
 
-  Authentication for                                           
-  remote servers                                               
+                       STDIO                ✅                 For local servers & external
+                                                               client bridge
+
+  Authentication
+
+                       Paired Local Auth    ✅                 Loopback-only (127.0.0.1)
+                       (local-auth-v1)                         with role-separated 0600
+                                                               bearer tokens
 
                        OAuth                ✅                 With PKCE flow
 
                        Headers              ✅                 For API keys/tokens
 
-  Chat Integration                                             
+  Chat Integration
 
                        Avante.nvim          ✅                 Tools, resources,
-                                                               resourceTemplates,
-                                                               prompts(as
-                                                               slash_commands)
+                                                               resourceTemplates, prompts
+                                                               (as slash_commands)
 
-                       CodeCompanion.nvim   ✅                 Tools, resources,
-                                                               templates, prompts
-                                                               (as slash_commands),
+                       CodeCompanion.nvim   ✅                 v18–v20 tools, server groups,
+                                                               #{mcp:server:name} context,
+                                                               prompts (as slash_commands),
                                                                🖼 image responses
 
-                       CopilotChat.nvim     ✅                 Tools, resources,
-                                                               function calling
-                                                               support
+                       CopilotChat.nvim     ✅                 Tools, resources, function
+                                                               calling support
 
-  Marketplace                                                  
+  Marketplace
 
-                       Server Discovery     ✅                 Browse from verified
-                                                               MCP servers
+                       Server Discovery     ✅                 Browse, filter, and
+                                                               live-search verified MCP
+                                                               servers
 
-                       Installation         ✅                 Manual and auto
-                                                               install with AI
+                       Installation         ✅                 Guided configuration from the
+                                                               Marketplace UI
 
-  Configuration                                                
+  Configuration
 
-                       Universal ${} Syntax ✅                 Environment
-                                                               variables and
-                                                               command execution
-                                                               across all fields
+                       Universal ${} Syntax ✅                 Environment variables and
+                                                               command execution across all
+                                                               fields
 
-                       VS Code              ✅                 Support for servers
-                       Compatibility                           key, ${env:},
-                                                               ${input:},
+                       VS Code              ✅                 Support for servers key,
+                       Compatibility                           ${env:}, ${input:},
                                                                predefined variables
 
-                       JSON5 Support        ✅                 Comments and
-                                                               trailing commas via
-                                                               lua-json5
+                       JSON5 Support        ✅                 Comments and trailing commas
+                                                               via lua-json5
 
-  Workspace Management                                         
+  Workspace Management
 
-                       Project-Local        ✅                 Automatic detection
-                       Configs                                 and merging with
-                                                               global config
+                       Project-Local        ✅                 Opt in with
+                       Configs                                 workspace.enabled = true and
+                                                               review each project file
+                                                               before use
 
-  Advanced                                                     
+  Advanced
 
-                       Smart File-watching  ✅                 Smart updates with
-                                                               config file watching
+                       Smart File-watching  ✅                 Smart updates with config
+                                                               file watching
 
-                       Multi-instance       ✅                 All neovim instances
-                                                               stay in sync
+                       Multi-instance       ✅                 All Neovim instances stay in
+                                                               sync
 
-                       Shutdown-delay       ✅                 Can run as systemd
-                                                               service with
-                                                               configure delay
-                                                               before stopping the
-                                                               hub
+                       Shutdown-delay       ✅                 Can run with configurable
+                                                               delay before stopping the hub
 
-                       Lua Native MCP       ✅                 Write once , use
-                       Servers                                 everywhere. Can
-                                                               write tools,
-                                                               resources, prompts
-                                                               directly in lua
+                       Lua Native MCP       ✅                 Write once, use everywhere —
+                       Servers                                 write tools, resources,
+                                                               prompts directly in Lua
 
-                       Dev Mode             ✅                 Hot reload MCP
-                                                               servers on file
-                                                               changes for
-                                                               development
-  ---------------------------------------------------------------------------------
+                       Dev Mode             ✅                 Hot reload MCP servers on
+                                                               file changes for development
+
+                       UI Customization     ✅                 Optional plain Unicode
+                                                               fallback
+                                                               (ui.use_nerd_fonts = false)
+                                                               and custom icon overrides
+  ------------------------------------------------------------------------------------------
 
 NEXT STEPS                           *mcphub.nvim-what-is-mcp-hub?-next-steps*
 
@@ -289,10 +328,10 @@ Please read the getting started </index> guide before reading this.
 
 REQUIREMENTS                           *mcphub.nvim-installation-requirements*
 
-- Neovim >= 0.8.0 (built with LuaJIT)
-- Node.js >= 18.0.0
+- Neovim with LuaJIT and |vim.system and vim.iter| (0.10 or newer)
+- Node.js >= 22.0.0
 - plenary.nvim <https://github.com/nvim-lua/plenary.nvim>
-- mcp-hub <https://github.com/ravitemer/mcp-hub> (automatically installed via build command)
+- mcp-hub <https://github.com/ravitemer/mcp-hub> (installed separately or by the bundled build)
 - jq <https://github.com/jqlang/jq> (optional, for better servers.json formatting)
 
 
@@ -301,16 +340,19 @@ LAZY.NVIM                                 *mcphub.nvim-installation-lazy.nvim*
 MCPHub.nvim requires mcp-hub <https://github.com/ravitemer/mcp-hub> to manage
 MCP Servers. You can make `mcp-hub` binary available in three ways:
 
-1. |mcphub.nvim-global-installation| (Recommended)
-2. |mcphub.nvim-local-installation|
-3. |mcphub.nvim-dev-installation|
+1. Global Installation
+2. Local Installation
+3. Dev Installation
 
 
 DEFAULT INSTALLATION ~
 
-Install `mcp-hub` node binary globally using `npm`, `yarn`, or `bun` any other
-node package manager using the `build` command. The `build` command will run
-everytime the plugin is updated.
+If you already share a global `mcp-hub` installation, update it to the backend
+version listed for your plugin release (`mcp-hub@5.0.0` for `mcphub.nvim`
+`7.0.0`). Check other clients before updating a shared installation. A plugin
+lockfile does not pin a globally installed CLI. If you have a build hook using
+`@latest`, replace that tag with the version from the matching release (`npm
+install -g mcp-hub@5.0.0`) or manage the install separately.
 
 >lua
     {
@@ -318,7 +360,7 @@ everytime the plugin is updated.
         dependencies = {
             "nvim-lua/plenary.nvim",
         },
-        build = "npm install -g mcp-hub@latest",  -- Installs `mcp-hub` node binary globally
+        -- Install the matching global mcp-hub package separately.
         config = function()
             require("mcphub").setup()
         end
@@ -331,11 +373,14 @@ to configure the plugin.
 
 LOCAL INSTALLATION ~
 
-Ideal for environments where global binary installations aren’t possible.
+Use this option to keep the backend alongside the plugin. The build needs npm
+for the initial download. It pins the version chosen by this plugin release and
+verifies the CLI before switching to it. A repeat build can reuse the verified
+copy offline. A failed build leaves the previous files intact. Restart Neovim
+after a successful upgrade.
 
-Download `mcp-hub` binary alongside the neovim plugin using `bundled_build.lua`
-for the `build` command. We need to explicitly set `use_bundled_binary` to
-`true` to let the plugin use the locally available `mcp-hub` binary.
+Keep both settings below. If switching from a global build hook, replace it and
+remove any custom `cmd` or `cmdArgs` overrides you no longer need.
 
 >lua
     {
@@ -351,6 +396,22 @@ for the `build` command. We need to explicitly set `use_bundled_binary` to
         end,
     }
 <
+
+
+CHECKING AN UPGRADE ~
+
+Run `:checkhealth mcphub` to see the selected installation, required version
+and compatibility result. When the hub is active, the report also checks the
+running service. The CLI must support the required local authentication and
+meet the minimum version within the same major release.
+
+- **Bundled** — If installation failed, check npm access and rerun the build through your plugin manager. Installing a global copy will not update the bundle.
+- **Global** — Check which executable Neovim finds on its PATH. A shell may select a different Node installation.
+- **Custom** — Check the configured command and arguments. A working `node` binary alone does not establish that the selected script is compatible.
+- **Another instance is running** — Close other clients using the old hub and let it exit. If you manage it as a service, coordinate its restart. Do not stop an unidentified process.
+
+The plugin never runs npm at startup. It refuses incompatible copies even when
+they are still on disk.
 
 
 DEV INSTALLATION ~
@@ -382,57 +443,69 @@ detailed development setup.
 
 NIXOS                                         *mcphub.nvim-installation-nixos*
 
+
+  [!IMPORTANT] `ravitemer/mcphub.nvim` provides **only the Neovim plugin**. You
+  must also install the matching `mcp-hub` CLI binary from `ravitemer/mcp-hub`
+  (or `pkgs.mcp-hub` once available in your nixpkgs channel), either on your
+  `PATH` or by passing `cmd = "${mcp-hub}/bin/mcp-hub"` to
+  `require("mcphub").setup(...)`.
 Flake install ~
 
-Just add it to your NixOS flake.nix or home-manager:
+Add **both** inputs to your NixOS or Home Manager `flake.nix`:
 
 >nix
     inputs = {
-    mcphub-nvim.url = "github:ravitemer/mcphub.nvim";
-    ...
-    }
+      mcp-hub.url = "github:ravitemer/mcp-hub";
+      mcphub-nvim.url = "github:ravitemer/mcphub.nvim";
+      # ...
+    };
 <
 
-To integrate mcphub.nvim to your NixOS/Home Manager nvim configs, add the
-following to your neovim.plugins
-<https://nixos.wiki/wiki/Neovim#Installing_Plugins> or your neovim.packages
-<https://nixos.wiki/wiki/Neovim#System-wide_2>
+1. Add the `mcp-hub` CLI package to `environment.systemPackages` (NixOS) or `home.packages` (Home Manager) — or pass its store path directly via `cmd`:
+
+>nix
+    inputs.mcp-hub.packages."${system}".default
+<
+
+1. Add the Neovim plugin package to your `programs.neovim.plugins` (or manage `mcphub.nvim` with `lazy.nvim` while still installing `mcp-hub` via Nix):
 
 >nix
     inputs.mcphub-nvim.packages."${system}".default
 <
 
-and add the setup function in lua code
-<https://nixos.wiki/wiki/Neovim#Note_on_Lua_plugins>
+1. Call `require("mcphub").setup()` in your Neovim Lua configuration.
 
 
 NIXVIM EXAMPLE ~
 
-Nixvim <https://github.com/nix-community/nixvim> example:
+Nixvim <https://github.com/nix-community/nixvim> example (no global `PATH`
+entry required when setting `cmd`):
 
 >nix
-    { mcphub-nvim, ... }:
+    { mcphub-nvim, mcp-hub, ... }:
     {
-    extraPlugins = [mcphub-nvim];
-    extraConfigLua = ''
-    require("mcphub").setup()
-    '';
+      extraPlugins = [ mcphub-nvim ];
+      extraConfigLua = ''
+        require("mcphub").setup({
+          cmd = "${mcp-hub}/bin/mcp-hub",
+        })
+      '';
     }
-    
+
     # where
     {
-    # For nixpkgs (not available yet)
-    # ...
-    
-    # For flakes
-    mcphub-nvim = inputs.mcphub-nvim.packages."${system}".default;
+      # From flakes:
+      mcp-hub = inputs.mcp-hub.packages."${system}".default;
+      mcphub-nvim = inputs.mcphub-nvim.packages."${system}".default;
     }
 <
 
 Nixpkgs install ~
 
+When `mcp-hub` and `vimPlugins.mcphub-nvim` are available in your nixpkgs
+channel, install both `pkgs.mcp-hub` (in `systemPackages` / `home.packages` or
+via `cmd = "${pkgs.mcp-hub}/bin/mcp-hub"`) and `pkgs.vimPlugins.mcphub-nvim`.
 
-  coming…
 
 ==============================================================================
 3. Configuration                                   *mcphub.nvim-configuration*
@@ -451,33 +524,43 @@ detail.
         dependencies = {
             "nvim-lua/plenary.nvim",
         },
-        build = "npm install -g mcp-hub@latest",  -- Installs `mcp-hub` node binary globally
+        -- This example assumes the matching global mcp-hub package is already installed.
         config = function()
             require("mcphub").setup({
                 --- `mcp-hub` binary related options-------------------
                 config = vim.fn.expand("~/.config/mcphub/servers.json"), -- Absolute path to MCP Servers config file (will create if not exists)
                 port = 37373, -- The port `mcp-hub` server listens to
-                shutdown_delay = 5 * 60 * 000, -- Delay in ms before shutting down the server when last instance closes (default: 5 minutes)
+                server_url = nil, -- Optional HTTPS URL of a separately managed remote hub
+                remote_auth_file = nil, -- Private gateway auth header file for editor requests
+                remote_client_auth_file = nil, -- Optional separate gateway auth header file for external clients
+                shutdown_delay = 5 * 60 * 1000, -- Delay in ms before shutting down the server when last instance closes (default: 5 minutes)
                 use_bundled_binary = false, -- Use local `mcp-hub` binary (set this to true when using build = "bundled_build.lua")
-                mcp_request_timeout = 60000, --Max time allowed for a MCP tool or resource to execute in milliseconds, set longer for long running tasks
+                mcp_request_timeout = 60000, -- Max time allowed for a MCP tool or resource to execute in milliseconds, set longer for long running tasks
                 global_env = {}, -- Global environment variables available to all MCP servers (can be a table or a function returning a table)
                 workspace = {
-                    enabled = true, -- Enable project-local configuration files
+                    enabled = false, -- Opt in to discovering project files
                     look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" }, -- Files to look for when detecting project boundaries (VS Code format supported)
                     reload_on_dir_changed = true, -- Automatically switch hubs on DirChanged event
                     port_range = { min = 40000, max = 41000 }, -- Port range for generating unique workspace ports
                     get_port = nil, -- Optional function returning custom port number. Called when generating ports to allow custom port assignment logic
                 },
-    
+
                 ---Chat-plugin related options-----------------
                 auto_approve = false, -- Auto approve mcp tool calls
                 auto_toggle_mcp_servers = true, -- Let LLMs start and stop MCP servers automatically
                 extensions = {
                     avante = {
+                        enabled = true,
                         make_slash_commands = true, -- make /slash commands from MCP server prompts
-                    }
+                    },
+                    copilotchat = {
+                        enabled = true,
+                        convert_tools_to_functions = true,
+                        convert_resources_to_functions = true,
+                        add_mcp_prefix = false,
+                    },
                 },
-    
+
                 --- Plugin specific options-------------------
                 native_servers = {}, -- add your custom lua native servers here
                 builtin_tools = {
@@ -510,11 +593,11 @@ detail.
                         align = "center", -- "center", "top-left", "top-right", "bottom-left", "bottom-right", "top", "bottom", "left", "right"
                         relative = "editor",
                         zindex = 50,
-                        border = "rounded", -- "none", "single", "double", "rounded", "solid", "shadow"
+                        border = nil, -- When nil, uses vim.o.winborder (or "rounded" when unset)
                     },
-                    wo = { -- window-scoped options (vim.wo)
-                        winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder",
-                    },
+                    wo = {}, -- window-scoped options (vim.wo), e.g. { winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder" }
+                    use_nerd_fonts = true, -- Set to false to use plain Unicode/ASCII fallback icons
+                    icons = nil, -- Optional table overriding individual icons
                 },
                 json_decode = nil, -- Custom JSON parser function (e.g., require('json5').parse for JSON5 support)
                 on_ready = function(hub)
@@ -524,7 +607,7 @@ detail.
                     -- Called on errors
                 end,
                 log = {
-                    level = vim.log.levels.WARN,
+                    level = vim.log.levels.ERROR,
                     to_file = false,
                     file_path = nil,
                     prefix = "MCPHub",
@@ -542,7 +625,7 @@ process with the given arguments. Internally the default command looks
 something like:
 
 >bash
-    mcp-hub --config ~/.config/mcphub/servers.json --port 37373 --auto-shutdown --shutdown-delay 600000 --watch
+    mcp-hub --config ~/.config/mcphub/servers.json --port 37373 --auto-shutdown --shutdown-delay 300000 --watch
 <
 
 We can configure how the `mcp-hub` process starts and stops as follows:
@@ -570,24 +653,77 @@ start a new one.
 
 SERVER_URL ~
 
-Default: `nil`
+Default is `nil`. Leave it unset to run a local hub, including when your
+`servers.json` contains remote MCP servers.
 
-By default, we send curl requests to `http://localhost:37373/` to manage MCP
-servers. However, in cases where you want to run `mcp-hub` on another machine
-in your local network or remotely you can override the endpoint by setting this
-to the server URL e.g `http://mydomain.com:customport` or
-`https://url_without_need_for_port.com`
+Set this only for a separately operated hub behind a trusted HTTPS gateway. If
+you previously used an HTTP URL, set up the gateway before switching. The
+plugin will stop on connection failure. It never starts a replacement local hub
+in this mode.
+
+>lua
+    require("mcphub").setup({
+        server_url = "https://hub.example",
+        remote_auth_file = vim.fn.expand("~/.config/mcphub/gateway-editor.header"),
+        -- Optional, only for :MCPHubClientConfig
+        remote_client_auth_file = vim.fn.expand("~/.config/mcphub/gateway-client.header"),
+    })
+<
+
+Use a trusted certificate and a URL without embedded credentials, query
+parameters or fragments. Redirects are disabled. External clients need the
+gateway at the HTTPS origin root. Check `:checkhealth mcphub` after connecting.
+Neovim needs curl and Plenary. The plugin skips local CLI startup, workspace
+detection and local server file edits. Manage configuration on the host. You
+can use tools and start or stop remote servers from the UI. Restart in Neovim
+reconnects the editor. The operator controls the service lifecycle.
+
+
+REMOTE_AUTH_FILE ~
+
+Use an absolute path to a private, user-owned, single-line file (0600 on Unix).
+Its contents are `Authorization: Bearer <gateway-editor-token>`. Obtain the
+token from the gateway operator. Keep it out of shared settings and version
+control. Never forward a local hub credential to a remote host.
+
+
+REMOTE_CLIENT_AUTH_FILE ~
+
+Optional separate file in the same format for the external MCP client role. Use
+a different token. The generated client settings include the file path only. A
+stdio client needs a matching CLI on the machine running the client.
+
+
+GATEWAY REQUIREMENTS ~
+
+The operator keeps the hub listening on loopback (`127.0.0.1`) behind an
+authenticated HTTPS gateway (such as Caddy or Nginx). Authorize editor requests
+for `/api/*` and MCP clients only for `GET /mcp` and `POST /messages`. Reject
+unexpected origins. Replace incoming credentials with the corresponding current
+private header on the host (`<port>.header` for editors and `<port>.mcp.header`
+for clients in the hub’s state directory under `mcp-hub/auth`). Set the
+upstream `Host` to the loopback address and port. Preserve query strings and
+stream events without buffering. Refresh the upstream credentials on hub
+restart. Keep secrets out of logs. The gateway is separately administered. Only
+grant access to people and apps you trust with those capabilities.
+
+Remote clients on another machine (such as VS Code or Cursor) can connect
+either via **Direct SSE** (`https://<your-gateway>/mcp` with `Authorization:
+Bearer <gateway-client-token>`, no local `mcp-hub` install required) or via the
+**Stdio Bridge** (`mcp-hub --stdio --server-url https://<your-gateway>
+--auth-file <path>`). Run `:MCPHubClientConfig` and press `<Tab>` to switch
+between both ready-to-copy snippets.
 
 
 SHUTDOWN_DELAY ~
 
-Default: `5 * 60 * 000` (5 minutes)
+Default: `5 * 60 * 1000` (5 minutes)
 
 Time in milliseconds to wait before shutting down the `mcp-hub` server when the
-last Neovim instance closes. The `mcp-hub` server stays up for 10 minutes after
-exiting neovim. On entering, MCPHub.nvim checks for the running server and
-connects to it. This makes the MCP servers readily available. You can set it to
-a longer time to keep `mcp-hub` running.
+last Neovim instance closes. By default, the `mcp-hub` server stays up for 5
+minutes after exiting Neovim. On re-entering, MCPHub.nvim checks for the
+running server and reconnects to it so your MCP servers stay readily available.
+You can set a longer duration to keep `mcp-hub` running between sessions.
 
 
 USE_BUNDLED_BINARY ~
@@ -611,13 +747,13 @@ CMD, CMDARGS ~
 
 Default: `nil`
 
-Internally `cmd` points to the `mcp-hub` binary. e.g for global installations
-it is `mcp-hub`. When `use_bundled_binary` is `true` it is
-`~/.local/share/nvim/lazy/mcphub.nvim/bundled/mcp-hub/node_modules/mcp-hub/dist/cli.js`.
-You can set this to something else so that MCPHub.nvim uses `cmd` and `cmdArgs`
-to start the `mcp-hub` server. You can clone the `mcp-hub` repo locally using
-`gh clone ravitemer/mcp-hub` and provide the path to the `cli.js` as shown
-below:
+With no overrides, MCPHub uses the global `mcp-hub` on your PATH or the
+verified local installation if `use_bundled_binary = true`. The bundled path
+can change after an upgrade. Let the plugin resolve it. Run `:checkhealth
+mcphub` to inspect the selection.
+
+To use a development checkout, specify `cmd` and `cmdArgs` as separate
+arguments. The same command runs for the version check and startup.
 
 >lua
     require("mcphub").setup({
@@ -691,7 +827,7 @@ Default:
 >lua
     {
         workspace = {
-            enabled = true,
+            enabled = false,
             look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" },
             reload_on_dir_changed = true,
             port_range = { min = 40000, max = 41000 },
@@ -700,9 +836,11 @@ Default:
     }
 <
 
-Enables project-local configuration files. When enabled, MCP Hub automatically
-detects project boundaries and creates isolated hub instances with merged
-configurations (project overrides global).
+Project discovery is off by default. To keep using project files, set
+`workspace.enabled = true` in your existing setup. MCPHub shows the full file
+in its review popup before loading a new or changed version. Without approval,
+only the global configuration applies. See Workspaces </workspace> for the
+upgrade steps.
 
 - **enabled**: Master switch for workspace functionality
 - **look_for**: Files to search for when detecting project boundaries
@@ -710,27 +848,13 @@ configurations (project overrides global).
 - **port_range**: Port range for generating unique workspace ports
 - **get_port**: Optional function returning custom port number. Called when generating ports to allow custom port assignment logic
 
-
-CUSTOM PORT EXAMPLE
-
->lua
-    require("mcphub").setup({
-        workspace = {
-            get_port = function()
-                local project_name = vim.fn.fnamemodify(vim.fn.getcwd(), ":t")
-                if project_name == "critical-project" then
-                    return 45000 -- Use fixed port for specific project
-                end
-                return nil -- Use default hash-based port generation
-            end
-        }
-    })
-<
+Omit `get_port` to keep automatic allocation. If you supply it, return a
+distinct port number for each workspace.
 
 See Workspace Guide </workspace> for detailed usage examples.
 
 
-CHAT-PLUGIN RELATED OPTIONS*mcphub.nvim-configuration-chat-plugin-related-options*
+CHAT-PLUGIN RELATED OPTIONS *mcphub.nvim-configuration-chat-plugin-related-options*
 
 
 AUTO_APPROVE ~
@@ -769,12 +893,12 @@ specific tool call:
             if params.server_name == "github" and params.tool_name == "get_issue" then
                 return true -- Auto approve
             end
-            
+
             -- Block access to private repos
             if params.arguments.repo == "private" then
                 return "You can't access my private repo" -- Error message
             end
-            
+
             -- Auto-approve safe file operations in current project
             if params.tool_name == "read_file" then
                 local path = params.arguments.path or ""
@@ -782,12 +906,12 @@ specific tool call:
                     return true -- Auto approve
                 end
             end
-            
+
             -- Check if tool is configured for auto-approval in servers.json
             if params.is_auto_approved_in_server then
                 return true -- Respect servers.json configuration
             end
-            
+
             return false -- Show confirmation prompt
         end,
     })
@@ -821,8 +945,13 @@ detailed examples and configuration options.
 AUTO-APPROVAL PRIORITY
 
 The system checks auto-approval in this order: 1. **Function**: Custom
-`auto_approve` function (if provided) 2. **Server-specific**: `autoApprove`
-field in server config 3. **Default**: Show confirmation dialog
+`auto_approve` function (if provided). Its return value (`true`, `false`, or an
+error string) is authoritative — `servers.json` `autoApprove` will not
+override a custom function unless the function itself returns
+`params.is_auto_approved_in_server`. 2. **Global toggle / boolean**:
+`vim.g.mcphub_auto_approve` (toggled with `ga` in the Hub UI) or boolean
+`auto_approve`. 3. **Server-specific**: `autoApprove` field in server config.
+4. **Default**: Show confirmation dialog.
 
 
 AUTO_TOGGLE_MCP_SERVERS ~
@@ -844,19 +973,34 @@ Default:
         extensions = {
             avante = {
                 enabled = true,
-                make_slash_commands = true
-            }
+                make_slash_commands = true,
+            },
+            copilotchat = {
+                enabled = true,
+                convert_tools_to_functions = true,
+                convert_resources_to_functions = true,
+                add_mcp_prefix = false,
+            },
         }
     }
 <
 
 Avante <https://github.com/yetone/avante.nvim> integration options: -
-`make_slash_commands`: Convert MCP server prompts to slash commands in Avante
-chat - Please visit Avante </extensions/avante> for full integration
+`enabled`: Enable Avante integration - `make_slash_commands`: Convert MCP
+server prompts to slash commands in Avante chat - Please visit Avante
+</extensions/avante> for full integration documentation
+
+CopilotChat <https://github.com/CopilotC-Nvim/CopilotChat.nvim> integration
+options: - `enabled`: Enable CopilotChat integration -
+`convert_tools_to_functions`: Register MCP tools as CopilotChat functions -
+`convert_resources_to_functions`: Register MCP resources as CopilotChat
+functions - `add_mcp_prefix`: Prefix generated function names with `mcp_` -
+Please visit CopilotChat </extensions/copilotchat> for full integration
 documentation
 
-Also see CodeCompanion </extensions/codecompanion>, CopilotChat
-</extensions/copilotchat> pages for detailed setup guides.
+Also see CodeCompanion </extensions/codecompanion> (configured via
+CodeCompanion’s `extensions` table) and Lualine </extensions/lualine> for
+detailed setup guides.
 
 
 PLUGIN OPTIONS                      *mcphub.nvim-configuration-plugin-options*
@@ -898,30 +1042,34 @@ Default:
     {
         ui = {
             window = {
-                width = 0.85, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
-                height = 0.85, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
+                width = 0.8, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
+                height = 0.8, -- 0-1 (ratio); "50%" (percentage); 50 (raw number)
                 align = "center", -- "center", "top-left", "top-right", "bottom-left", "bottom-right", "top", "bottom", "left", "right"
                 border = nil, -- When nil, uses vim.o.winborder. Can be set to "none", "single", "double", "rounded", "solid", "shadow" to override
                 relative = "editor",
                 zindex = 50,
             },
-            wo = { -- window-scoped options (vim.wo)
-                winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder",
-            },
+            wo = {}, -- window-scoped options (vim.wo), e.g. { winhl = "Normal:MCPHubNormal,FloatBorder:MCPHubBorder" }
+            use_nerd_fonts = true, -- Set to false to use standard Unicode/ASCII symbols instead of Nerd Font glyphs
+            icons = nil, -- Optional table overriding individual icons (keys from mcphub.utils.text.icons)
         },
     }
 <
 
-Controls the appearance and behavior of the MCPHub UI window: - `width`: Window
-width (0-1 for ratio, "50%" for percentage, or raw number) - `height`: Window
-height (same format as width) - `align`: Window alignment position. Options: -
-`"center"`: Center the window (default) - `"top-left"`, `"top-right"`,
-`"bottom-left"`, `"bottom-right"`: Corner positions - `"top"`, `"bottom"`:
-Top/bottom edge, centered horizontally - `"left"`, `"right"`: Left/right edge,
-centered vertically - `relative`: Window placement relative to ("editor",
-"win", or "cursor") - `zindex`: Window stacking order - `border`: Border style
-(defaults to `vim.o.winborder`). Can be set to "none", "single", "double",
-"rounded", "solid", "shadow" to override the global setting
+Controls the appearance and behavior of the MCPHub UI window:
+
+- `width`: Window width (0-1 for ratio, "50%" for percentage, or raw number)
+- `height`: Window height (same format as width)
+- `align`: Window alignment position. Options:
+    - `"center"`: Center the window (default)
+    - `"top-left"`, `"top-right"`, `"bottom-left"`, `"bottom-right"`: Corner positions
+    - `"top"`, `"bottom"`: Top/bottom edge, centered horizontally
+    - `"left"`, `"right"`: Left/right edge, centered vertically
+- `relative`: Window placement relative to ("editor", "win", or "cursor")
+- `zindex`: Window stacking order
+- `border`: Border style (defaults to `vim.o.winborder`). Can be set to "none", "single", "double", "rounded", "solid", "shadow" to override the global setting
+- `use_nerd_fonts`: Defaults to `true`. Set to `false` if your terminal font does not include Nerd Font / codicon glyphs; MCPHub will use plain Unicode/ASCII fallback symbols instead.
+- `icons`: Optional table mapping icon names (see `require("mcphub.utils.text").icons`) to custom strings, applied on top of either Nerd Font or plain fallback icons.
 
 
 ON_READY ~
@@ -993,7 +1141,7 @@ Default:
 
 >lua
     {
-        level = vim.log.levels.WARN,
+        level = vim.log.levels.ERROR,
         to_file = false,
         file_path = nil,
         prefix = "MCPHub"
@@ -1006,7 +1154,295 @@ WARN, INFO, DEBUG, TRACE) - `to_file`: Whether to write logs to file -
 
 
 ==============================================================================
-4. MCP Servers                                       *mcphub.nvim-mcp-servers*
+4. Workspaces                                         *mcphub.nvim-workspaces*
+
+MCP Hub loads your global configuration by default. Workspaces let you add
+servers for individual projects.
+
+
+UPGRADING AN EXISTING SETUP *mcphub.nvim-workspaces-upgrading-an-existing-setup*
+
+Update the plugin and Node hub together. If you only use global servers, leave
+your settings as they are. If you used automatic discovery, add the workspace
+option to your existing setup call.
+
+>lua
+    require("mcphub").setup({
+      workspace = { enabled = true },
+    })
+<
+
+If you already have a `workspace` table, set `enabled = true` in it and keep
+your other options. An explicit `true` still works. Omitting the option now
+leaves project discovery off. Your project files stay on disk.
+
+
+REVIEWING A PROJECT ~
+
+MCPHub opens a read-only popup showing the path and full project file. Check
+each command, its arguments and any scripts it runs. The preview preserves the
+file text, so it may show credentials written directly in the file. Take care
+when sharing your screen.
+
+Use `j` and `k` or the up and down arrows to scroll. Use Tab, Shift-Tab or the
+left and right arrows to select a choice, then press Enter. You can also use
+the direct keys below.
+
+  -----------------------------------------------------------------------
+  Choice                  Key                     Result
+  ----------------------- ----------------------- -----------------------
+  Skip (default)          c, Esc or q             Use global servers this
+                                                  time. Ask again on the
+                                                  next review.
+
+  Allow                   y                       Load the project file
+                                                  and remember approval
+                                                  for this version.
+
+  Deny                    n                       Use global servers and
+                                                  remember the refusal
+                                                  for this version.
+  -----------------------------------------------------------------------
+Closing the window skips the file. MCPHub checks that the file still matches
+the preview before it saves a choice. If it changes during review, only global
+servers load. After a change on disk, including a branch switch, the next
+review asks again. A running hub can keep its last approved configuration.
+
+MCPHub stores a decision and a content fingerprint for each path in its own
+Neovim state directory. It does not grant editor-wide trust. Tool auto-approval
+never approves a workspace file. Use `:MCPHubForgetWorkspace` in the project,
+or `:MCPHubForgetWorkspace /absolute/path/to/servers.json`, to clear a saved
+decision. Restart the hub to review again. Forgetting a decision does not stop
+an already running program.
+
+The plugin treats the reviewed project file as read-only on disk to prevent
+unreviewed changes. You can still toggle (`t`) reviewed project servers on or
+off for the current session in `:MCPHub`; to persist changes across restarts,
+edit the project file directly and approve the updated file when prompted. You
+can still manage global servers in the UI. Approval covers only this
+configuration file, so check the programs it references too.
+
+
+WHY WORKSPACES?                       *mcphub.nvim-workspaces-why-workspaces?*
+
+Consider these common scenarios:
+
+**Filesystem Access**: `mcp-server-filesystem` needs access to specific project
+directories:
+
+>json
+    {
+      "mcpServers": {
+        "filesystem": {
+          "command": "uvx",
+          "args": ["mcp-server-filesystem", "${CWD}"]
+        }
+      }
+    }
+<
+
+**Language Server Integration**: `mcp-language-server` requires
+project-specific workspace and LSP configurations:
+
+>json
+    {
+      "mcpServers": {
+        "lsp": {
+          "command": "mcp-language-server",
+          "args": [
+            "--workspace", "${CWD}",
+            "--lsp", "typescript-language-server",
+            "--", "--stdio"
+          ]
+        }
+      }
+    }
+<
+
+With workspaces enabled, each approved project can use its own configuration.
+
+
+HOW IT WORKS                             *mcphub.nvim-workspaces-how-it-works*
+
+
+1. PROJECT DETECTION
+
+When enabled, MCP Hub searches the current directory and then its parents. It
+checks these names in order in each directory. - `.mcphub/servers.json` (MCP
+Hub specific) - `.vscode/mcp.json` (VS Code compatibility) - `.cursor/mcp.json`
+(Cursor compatibility)
+
+The first match defines the project boundary. If you skip it, MCP Hub uses only
+global settings.
+
+
+2. HUB INSTANCE CREATION
+
+Each approved workspace gets its own hub. - **Unique port**: Generated from
+project path hash (e.g., `40380`) - **Isolated processes**: Separate `mcp-hub`
+instance with its own servers - **Merged configuration** — A project server
+replaces the entire global definition with the same name. Other global servers
+stay available. - **Project context**: Hub starts with `cwd` set to project
+directory
+
+
+3. AUTOMATIC SWITCHING
+
+With `reload_on_dir_changed = true`, MCP Hub responds to Neovim directory
+changes such as `:cd`. - Detects the new workspace - Connects to the
+appropriate hub instance - Switches to the correct server configuration
+
+
+CONFIGURATION                           *mcphub.nvim-workspaces-configuration*
+
+The following example opts in and shows the default search order.
+
+>lua
+    require("mcphub").setup({
+      workspace = {
+        enabled = true, -- Default is false
+        look_for = { ".mcphub/servers.json", ".vscode/mcp.json", ".cursor/mcp.json" },
+        reload_on_dir_changed = true, -- Auto-switch on directory change
+        port_range = { min = 40000, max = 41000 }, -- Port range for workspace hubs
+        get_port = nil, -- Optional function for custom port assignment
+      }
+    })
+<
+
+
+EXAMPLE SETUP                           *mcphub.nvim-workspaces-example-setup*
+
+
+GLOBAL CONFIG (~/.CONFIG/MCPHUB/SERVERS.JSON)
+
+>json
+    {
+      "mcpServers": {
+        "memory": {
+          "command": "uvx",
+          "args": ["@modelcontextprotocol/server-memory"]
+        }
+      }
+    }
+<
+
+
+PROJECT CONFIG (.MCPHUB/SERVERS.JSON)
+
+>json
+    {
+      "mcpServers": {
+        "filesystem": {
+          "command": "uvx",
+          "args": ["mcp-server-filesystem", "${CWD}"]
+        },
+        "lsp": {
+          "command": "mcp-language-server",
+          "args": [
+            "--workspace", "${CWD}",
+            "--lsp", "lua-language-server",
+            "--", "--stdio"
+          ]
+        }
+      }
+    }
+<
+
+
+ENVIRONMENT VARIABLES
+
+In global mode, `mcp-hub` starts in a fixed private state directory
+(`stdpath("state")/mcphub/global`) rather than the current checkout so package
+runners such as `npx` do not resolve untrusted repository `node_modules` when
+opening a cloned repository. `${CWD}` still receives Neovim’s working
+directory for servers that explicitly pass it as an argument or environment
+value. In an approved workspace, both the hub’s working directory and
+`${CWD}` use the approved project root. Basic environment variables (`HOME`,
+`USER`, `TERM`, `SHELL`, etc.) are always available.
+
+Additional variables can be set via: 1. **global_env** configuration in MCP Hub
+setup 2. **Process environment** when the hub starts
+
+>lua
+    require("mcphub").setup({
+        global_env = function(context)
+            return {
+                DBUS_SESSION_BUS_ADDRESS = os.getenv("DBUS_SESSION_BUS_ADDRESS") or "",
+            }
+        end
+    })
+<
+
+�� ️ **Note**: Environment variables are captured when the hub starts. To
+refresh environment, restart the hub with `R` in the MCP Hub UI.
+
+
+CUSTOM PORT ASSIGNMENT
+
+Omit `get_port` to let MCP Hub choose an available port from `port_range`. If
+you supply a custom function, it must return a valid, distinct port for each
+workspace. For example, to use a different range while keeping automatic
+allocation, add these settings to your setup table.
+
+>lua
+    require("mcphub").setup({
+      workspace = {
+        enabled = true,
+        port_range = { min = 45000, max = 46000 },
+      },
+    })
+<
+
+
+UI OVERVIEW                               *mcphub.nvim-workspaces-ui-overview*
+
+The MCP Hub interface shows clear workspace organization:
+
+
+ACTIVE HUBS
+
+
+CONFIG VIEW
+
+The Config view (`C`) shows all configuration files with tabs for easy
+switching between global and project configs.
+
+
+WORKSPACE ACTIONS                   *mcphub.nvim-workspaces-workspace-actions*
+
+- **<l>**: Expand/collapse workspace details
+- **<d>**: Kill workspace process (with confirmation)
+- **<gc>**: Change directory to workspace
+- **<h>**: Collapse expanded workspace
+
+
+TROUBLESHOOTING                       *mcphub.nvim-workspaces-troubleshooting*
+
+
+HUB NOT SWITCHING
+
+- Check that `workspace.enabled = true` and that you approved the current version of the file.
+- Ensure `reload_on_dir_changed = true`
+- Check that config file exists in project root
+- Use `:cd` instead of shell directory changes
+
+
+PORT CONFLICTS
+
+- Check "Active Hubs" section for conflicts
+- Kill stale processes with `<d>`
+- Restart with `R`
+
+
+ENVIRONMENT VARIABLES NOT UPDATED
+
+- Environment is captured when hub starts
+- Restart hub with `R` to get latest environment
+- Use `global_env` for dynamic values
+
+
+==============================================================================
+5. MCP Servers                                       *mcphub.nvim-mcp-servers*
 
 
 MCP CONFIG FILE                      *mcphub.nvim-mcp-servers-mcp-config-file*
@@ -1017,7 +1453,7 @@ default and supports real-time updates across all Neovim instances. You can set
 `config` option to a custom location.
 
 
-VS CODE COMPATIBILITY ~
+VS CODE COMPATIBILITY *mcphub.nvim-mcp-servers-mcp-config-file-vs-code-compatibility*
 
 MCPHub fully supports VS Code’s `.vscode/mcp.json` configuration format,
 including:
@@ -1038,7 +1474,7 @@ including:
   [!TIP] Use the `global_env` option to inject environment variables into all MCP
   servers, instead of duplicating them in every server’s `env` field.
 
-MANAGE SERVERS ~
+MANAGE SERVERS        *mcphub.nvim-mcp-servers-mcp-config-file-manage-servers*
 
 Adding, editing, deleting and securing MCP servers in easy and intuitive with
 MCP Hub. You don’t need to edit the `servers.json` file directly. Everything
@@ -1061,7 +1497,7 @@ FROM HUB VIEW
 Add (`<A>`), edit (`<e>`), delete (`<d>`) MCP servers from the (`H`) Hub view.
 
 
-BASIC SCHEMA ~
+BASIC SCHEMA            *mcphub.nvim-mcp-servers-mcp-config-file-basic-schema*
 
 MCPHub supports both traditional `mcpServers` format and VS Code’s `servers`
 format:
@@ -1092,7 +1528,7 @@ VS CODE FORMAT (ALSO SUPPORTED)
 <
 
 
-SERVER TYPES ~
+SERVER TYPES            *mcphub.nvim-mcp-servers-mcp-config-file-server-types*
 
 
 LOCAL (STDIO) SERVERS
@@ -1289,7 +1725,7 @@ OPTIONAL FIELDS:
   local servers. See the Universal Placeholder Syntax section above for full
   details.
 
-MCPHUB SPECIFIC FIELDS ~
+MCPHUB SPECIFIC FIELDS *mcphub.nvim-mcp-servers-mcp-config-file-mcphub-specific-fields*
 
 MCPHub adds several extra keys for each server automatically from the UI:
 
@@ -1301,6 +1737,7 @@ MCPHub adds several extra keys for each server automatically from the UI:
                 "disabled_tools": ["expensive-tool"],
                 "disabled_resources": ["resource://large-data"],
                 "disabled_resourceTemplates": ["resource://{type}/{id}"],
+                "disabled_prompts": ["verbose-prompt"],
                 "autoApprove": ["safe-tool", "read-only-tool"],
                 "custom_instructions": {
                     "disabled": false,
@@ -1321,18 +1758,23 @@ automatically approved without user confirmation:
   Value                Behavior                    Example
   -------------------- --------------------------- --------------------------------------------
   true                 Auto-approve all tools on   "autoApprove": true
-                       this server                 
+                       this server
 
   ["tool1", "tool2"]   Auto-approve only specific  "autoApprove": ["read_file", "list_files"]
-                       tools                       
+                       tools
 
   [] or omitted        No auto-approval (show      "autoApprove": []
-                       confirmation dialog)        
+                       confirmation dialog)
   ---------------------------------------------------------------------------------------------
-**Notes:** - Resources are always auto-approved by default (no explicit
-configuration needed) - Auto-approval only applies to enabled servers and
-enabled tools - You can toggle auto-approval from the UI using the `a` keymap
-on servers or individual tools
+**Notes:** - Model-initiated resource access via `access_mcp_resource` follows
+your `auto_approve` setting (and `"autoApprove": true` at the server level) -
+Auto-approval only applies to enabled servers and enabled tools - You can
+toggle auto-approval from the UI using the `a` keymap on servers or individual
+tools - Reviewed project config files (`.mcphub/servers.json`,
+`.vscode/mcp.json`, `.cursor/mcp.json`) are treated as read-only by the UI to
+preserve SHA-256 verification. Toggling a project server with `t` applies for
+the current session; to persist changes, open the Config tab (`C`), press `e`
+to edit the file, and restart (`R`) to review and approve the update.
 
 
 VS CODE FORMAT EXAMPLE
@@ -1376,7 +1818,7 @@ MCPHub supports the following VS Code predefined variables:
   Variable                     Description              Example Value
   ---------------------------- ------------------------ ----------------------------
   ${workspaceFolder}           Directory where mcp-hub  /home/user/my-project
-                               is running               
+                               is running
 
   ${userHome}                  User’s home directory    /home/user
 
@@ -1386,7 +1828,7 @@ MCPHub supports the following VS Code predefined variables:
   ${workspaceFolderBasename}   Just the folder name     my-project
 
   ${cwd}                       Alias for                /home/user/my-project
-                               workspaceFolder          
+                               workspaceFolder
 
   ${/}                         VS Code shorthand for    / (Linux/macOS) or \
                                pathSeparator            (Windows)
@@ -1396,7 +1838,7 @@ NOT passed to server environments - Use them in any configuration field:
 `command`, `args`, `env`, `url`, `headers`, `cwd`
 
 
-VS CODE INPUT VARIABLES SUPPORT ~
+VS CODE INPUT VARIABLES SUPPORT *mcphub.nvim-mcp-servers-mcp-config-file-vs-code-input-variables-support*
 
 MCPHub supports VS Code’s `${input:variable-id}` syntax for compatibility
 with VS Code configurations. Input variables are configured via MCPHub’s
@@ -1439,14 +1881,14 @@ direct compatibility with existing VS Code configurations
 LUA MCP SERVERS                      *mcphub.nvim-mcp-servers-lua-mcp-servers*
 
 
-WHY NATIVE MCP SERVERS? ~
+WHY NATIVE MCP SERVERS? *mcphub.nvim-mcp-servers-lua-mcp-servers-why-native-mcp-servers?*
 
 MCPHub.nvim allows you to create MCP servers directly in Lua without any
 external processes. This guide explains why you might want to use native MCP
 servers and how they compare to other approaches.
 
 
-THE PROBLEM WITH PLUGIN-SPECIFIC TOOLS
+THE PROBLEM WITH PLUGIN-SPECIFIC TOOLS *mcphub.nvim-mcp-servers-lua-mcp-servers-why-native-mcp-servers?-the-problem-with-plugin-specific-tools*
 
 Many chat plugins like Avante and CodeCompanion provide their own tool systems:
 
@@ -1462,7 +1904,7 @@ Many chat plugins like Avante and CodeCompanion provide their own tool systems:
             }
         }
     })
-    
+
     -- CodeCompanion tools
     require("codecompanion").setup({
         chat = {
@@ -1484,7 +1926,7 @@ This leads to several limitations:
   Feature          Plugin-Specific Tools          Native MCP Servers
   ---------------- ------------------------------ ---------------------------
   Implementation   Need to rewrite for each       Write once, use everywhere
-                   plugin                         
+                   plugin
 
   API              Different for each plugin      Standard MCP protocol
 
@@ -1499,7 +1941,7 @@ This leads to several limitations:
   Updates          May break tools                Plugin-independent
   ---------------------------------------------------------------------------
 
-BENEFITS OF NATIVE MCP SERVERS
+BENEFITS OF NATIVE MCP SERVERS *mcphub.nvim-mcp-servers-lua-mcp-servers-why-native-mcp-servers?-benefits-of-native-mcp-servers*
 
 
 1. WRITE ONCE, USE EVERYWHERE
@@ -1592,7 +2034,7 @@ Following the MCP specification ensures: - Consistent behavior across plugins -
 Future compatibility - Clear documentation - Standard error handling
 
 
-REAL-WORLD EXAMPLE
+REAL-WORLD EXAMPLE *mcphub.nvim-mcp-servers-lua-mcp-servers-why-native-mcp-servers?-real-world-example*
 
 Here’s a real example from MCPHub’s built-in Neovim server that
 demonstrates these benefits:
@@ -1602,7 +2044,7 @@ demonstrates these benefits:
     mcphub.add_resource("neovim", {
         name = "Diagnostics: Current File",
         description = "Get diagnostics for current file",
-        uri = "neovim://diagnostics/current",
+        uri = "neovim://diagnostics/buffer",
         mimeType = "text/plain",
         handler = function(req, res)
             -- Get editor context
@@ -1610,17 +2052,17 @@ demonstrates these benefits:
             if not buf_info then
                 return res:error("No active buffer")
             end
-    
+
             -- Use LSP features
             local diagnostics = vim.diagnostic.get(buf_info.bufnr)
-            
+
             -- Format response
             local text = string.format(
                 "Diagnostics for: %s\n%s\n",
                 buf_info.filename,
                 string.rep("-", 40)
             )
-            
+
             for _, diag in ipairs(diagnostics) do
                 local severity = vim.diagnostic.severity[diag.severity]
                 text = text .. string.format(
@@ -1630,7 +2072,7 @@ demonstrates these benefits:
                     diag.message
                 )
             end
-    
+
             return res:text(text):send()
         end
     })
@@ -1644,13 +2086,13 @@ The next sections will show you how to create your own native MCP servers,
 starting with registration methods.
 
 
-REGISTRATION METHODS ~
+REGISTRATION METHODS *mcphub.nvim-mcp-servers-lua-mcp-servers-registration-methods*
 
 There are two ways to register native MCP servers in MCPHub. But first, let’s
 understand the core types involved.
 
 
-CORE TYPES
+CORE TYPES *mcphub.nvim-mcp-servers-lua-mcp-servers-registration-methods-core-types*
 
 
 SERVER DEFINITION
@@ -1660,7 +2102,7 @@ SERVER DEFINITION
     ---@field name? string Name of the server
     ---@field displayName? string Display name of the server
     ---@field capabilities? MCPCapabilities List of server capabilities
-    
+
     ---@class MCPCapabilities
     ---@field tools? MCPTool[] List of tools
     ---@field resources? MCPResource[] List of resources
@@ -1669,7 +2111,7 @@ SERVER DEFINITION
 <
 
 
-REGISTRATION METHODS
+REGISTRATION METHODS *mcphub.nvim-mcp-servers-lua-mcp-servers-registration-methods-registration-methods*
 
 
 1. CONFIGURATION-BASED (SETUP)
@@ -1683,10 +2125,10 @@ Register your complete server through MCPHub’s setup:
             example = {
                 -- Required: Server name
                 name = "example",
-                
+
                 -- Optional: Display name
                 displayName = "Example Server",
-                
+
                 -- Required: Server capabilities
                 capabilities = {
                     tools = { ... },
@@ -1706,12 +2148,12 @@ Add capabilities incrementally using the API:
 
 >lua
     local mcphub = require("mcphub")
-    
+
     -- Create or get a server
     mcphub.add_server("example", {
         displayName = "Example Server"
     })
-    
+
     -- Or automatically create server when adding capabilities
     mcphub.add_tool("example", {...})      -- Creates server if needed
     mcphub.add_resource("example", {...})  -- Creates server if needed
@@ -1741,10 +2183,10 @@ ADD_TOOL
     mcphub.add_tool("example", {
         -- Required: Tool name
         name = "greeting",
-        
+
         -- Optional: Description (string or function)
         description = "Greet a user",
-        
+
         -- Optional: Input validation schema
         inputSchema = {
             type = "object",
@@ -1755,7 +2197,7 @@ ADD_TOOL
                 }
             }
         },
-        
+
         -- Required: Tool implementation
         ---@param req ToolRequest Request context
         ---@param res ToolResponse Response builder
@@ -1775,16 +2217,16 @@ ADD_RESOURCE
     mcphub.add_resource("example", {
         -- Optional: Resource name
         name = "Welcome",
-        
+
         -- Required: Static URI
         uri = "example://welcome",
-        
+
         -- Optional: Description
         description = "Welcome message",
-        
+
         -- Optional: MIME type
         mimeType = "text/plain",
-        
+
         -- Required: Resource handler
         ---@param req ResourceRequest Request context
         ---@param res ResourceResponse Response builder
@@ -1804,16 +2246,16 @@ ADD_RESOURCE_TEMPLATE
     mcphub.add_resource_template("example", {
         -- Optional: Template name
         name = "UserInfo",
-        
+
         -- Required: URI template with parameters
         uriTemplate = "example://user/{id}",
-        
+
         -- Optional: Description
         description = "Get user information",
-        
+
         -- Optional: Default MIME type
         mimeType = "text/plain",
-        
+
         -- Required: Template handler
         ---@param req ResourceRequest Request with params
         ---@param res ResourceResponse Response builder
@@ -1835,10 +2277,10 @@ ADD_PROMPT
     mcphub.add_prompt("example", {
         -- Optional: Prompt name
         name = "chat",
-        
+
         -- Optional: Description
         description = "Start a chat",
-        
+
         -- Optional: Prompt arguments
         arguments = {
             {
@@ -1847,7 +2289,7 @@ ADD_PROMPT
                 required = true
             }
         },
-        
+
         -- Required: Prompt handler
         ---@param req PromptRequest Request with arguments
         ---@param res PromptResponse Response builder
@@ -1865,7 +2307,7 @@ ADD_PROMPT
 <
 
 
-NEXT STEPS
+NEXT STEPS *mcphub.nvim-mcp-servers-lua-mcp-servers-registration-methods-next-steps*
 
 Now that you understand server registration, dive into: 1. Adding Tools
 <./tools> - Implement tool capabilities 2. Adding Resources <./resources> -
@@ -1876,13 +2318,13 @@ Each capability type has its own request/response types and patterns for
 success.
 
 
-ADDING TOOLS ~
+ADDING TOOLS            *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-tools*
 
 Tools are functions that LLMs can call with specific parameters. This guide
 covers how to implement tools with proper typing and best practices.
 
 
-TOOL DEFINITION
+TOOL DEFINITION *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-tools-tool-definition*
 
 >lua
     ---@class MCPTool
@@ -1922,7 +2364,7 @@ Tool handlers use a chainable response builder:
 <
 
 
-EXAMPLES
+EXAMPLES       *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-tools-examples*
 
 
 BASIC EXAMPLE
@@ -1981,22 +2423,22 @@ Here’s how the built-in Neovim server implements file reading:
         handler = function(req, res)
             local params = req.params
             local p = Path:new(params.path)
-            
+
             -- Validate file exists
             if not p:exists() then
                 return res:error("File not found: " .. params.path)
             end
-    
+
             -- Handle line range reading
             if params.start_line and params.end_line then
                 local extracted = {}
                 local current_line = 0
-                
+
                 for line in p:iter() do
                     current_line = current_line + 1
-                    if current_line >= params.start_line 
+                    if current_line >= params.start_line
                     and (params.end_line == -1 or current_line <= params.end_line) then
-                        table.insert(extracted, 
+                        table.insert(extracted,
                             string.format("%4d │ %s", current_line, line))
                     end
                     if params.end_line ~= -1 and current_line > params.end_line then
@@ -2005,7 +2447,7 @@ Here’s how the built-in Neovim server implements file reading:
                 end
                 return res:text(table.concat(extracted, "\n")):send()
             end
-    
+
             -- Read entire file
             return res:text(p:read()):send()
         end
@@ -2013,7 +2455,7 @@ Here’s how the built-in Neovim server implements file reading:
 <
 
 
-ADVANCED FEATURES
+ADVANCED FEATURES *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-tools-advanced-features*
 
 
 DYNAMIC DESCRIPTIONS
@@ -2050,7 +2492,7 @@ Input schemas can also be dynamic:
                     table.insert(options, tostring(bufnr))
                 end
             end
-            
+
             return {
                 type = "object",
                 properties = {
@@ -2079,7 +2521,7 @@ Tools can return multiple content types:
         handler = function(req, res)
             -- Generate diagram image
             local image_data = generate_diagram(req.params)
-            
+
             -- Return both text and image
             return res
                 :text("Generated diagram:")
@@ -2106,7 +2548,7 @@ Use proper error handling with details:
                     suggestion = "Initialize git with 'git init'"
                 })
             end
-            
+
             -- Check for changes
             if git_is_clean() then
                 return res:error("No changes to commit", {
@@ -2114,7 +2556,7 @@ Use proper error handling with details:
                     suggestion = "Make changes before committing"
                 })
             end
-            
+
             -- Implementation
         end
     })
@@ -2134,7 +2576,7 @@ Access current editor state:
             if not buf then
                 return res:error("No active buffer")
             end
-            
+
             -- Get buffer details
             local details = {
                 name = buf.filename,
@@ -2142,7 +2584,7 @@ Access current editor state:
                 lines = buf.line_count,
                 modified = buf.is_modified
             }
-            
+
             -- Format response
             return res:text(vim.inspect(details)):send()
         end
@@ -2162,12 +2604,12 @@ Adapt behavior based on caller:
                 -- Get context from CodeCompanion chat
                 local chat = req.caller.codecompanion.chat
                 return handle_codecompanion(chat, res)
-            
+
             elseif req.caller.type == "avante" then
                 -- Get context from Avante
                 local code = req.caller.avante.code
                 return handle_avante(code, res)
-                
+
             else
                 -- Default behavior
                 return res:text("No special context"):send()
@@ -2179,13 +2621,13 @@ Adapt behavior based on caller:
 Next, learn about Adding Resources <./resources> to provide data through URIs.
 
 
-ADDING RESOURCES ~
+ADDING RESOURCES    *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-resources*
 
 Resources provide data through URIs in two ways: 1. Static Resources - Fixed
 URIs 2. Resource Templates - Dynamic URIs with parameters
 
 
-TYPE DEFINITIONS
+TYPE DEFINITIONS *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-resources-type-definitions*
 
 
 STATIC RESOURCES
@@ -2243,7 +2685,7 @@ Resource handlers use:
 <
 
 
-EXAMPLES
+EXAMPLES   *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-resources-examples*
 
 
 BASIC EXAMPLES
@@ -2281,12 +2723,12 @@ RESOURCE TEMPLATE
             local path = req.params.path
             local start_line = tonumber(req.params.start)
             local end_line = tonumber(req.params.end)
-            
+
             -- Validate file
             if not vim.loop.fs_stat(path) then
                 return res:error("File not found: " .. path)
             end
-            
+
             -- Read lines
             local lines = {}
             local current = 0
@@ -2301,7 +2743,7 @@ RESOURCE TEMPLATE
                     break
                 end
             end
-            
+
             return res:text(table.concat(lines, "\n")):send()
         end
     })
@@ -2317,7 +2759,7 @@ LSP DIAGNOSTICS RESOURCE
     mcphub.add_resource("neovim", {
         name = "Diagnostics: Current File",
         description = "Get diagnostics for the current file",
-        uri = "neovim://diagnostics/current",
+        uri = "neovim://diagnostics/buffer",
         mimeType = "text/plain",
         handler = function(req, res)
             -- Get active buffer
@@ -2325,17 +2767,17 @@ LSP DIAGNOSTICS RESOURCE
             if not buf_info then
                 return res:error("No active buffer")
             end
-    
+
             -- Get diagnostics
             local diagnostics = vim.diagnostic.get(buf_info.bufnr)
-            
+
             -- Format header
             local text = string.format(
                 "Diagnostics for: %s\n%s\n",
                 buf_info.filename,
                 string.rep("-", 40)
             )
-            
+
             -- Format diagnostics
             for _, diag in ipairs(diagnostics) do
                 local severity = vim.diagnostic.severity[diag.severity]
@@ -2347,7 +2789,7 @@ LSP DIAGNOSTICS RESOURCE
                     diag.message
                 )
             end
-    
+
             return res:text(text):send()
         end
     })
@@ -2366,12 +2808,12 @@ BUFFER LINES TEMPLATE
             local bufnr = tonumber(req.params.bufnr)
             local start_line = tonumber(req.params.start)
             local end_line = tonumber(req.params.end)
-            
+
             -- Validate buffer
             if not vim.api.nvim_buf_is_valid(bufnr) then
                 return res:error("Invalid buffer: " .. req.params.bufnr)
             end
-            
+
             -- Get lines
             local lines = vim.api.nvim_buf_get_lines(
                 bufnr,
@@ -2379,7 +2821,7 @@ BUFFER LINES TEMPLATE
                 end_line,       -- Exclusive end
                 false          -- Strict indexing
             )
-            
+
             -- Format with line numbers
             local result = {}
             for i, line in ipairs(lines) do
@@ -2389,14 +2831,14 @@ BUFFER LINES TEMPLATE
                     line
                 ))
             end
-            
+
             return res:text(table.concat(result, "\n")):send()
         end
     })
 <
 
 
-ADVANCED FEATURES
+ADVANCED FEATURES *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-resources-advanced-features*
 
 
 DYNAMIC MIME TYPES
@@ -2410,7 +2852,7 @@ Change MIME type based on content:
         handler = function(req, res)
             local path = req.params.path
             local ext = vim.fn.fnamemodify(path, ":e")
-            
+
             -- Get MIME type based on extension
             local mime_types = {
                 json = "application/json",
@@ -2418,9 +2860,10 @@ Change MIME type based on content:
                 md = "text/markdown",
                 txt = "text/plain"
             }
-            
+
             local mime = mime_types[ext] or "text/plain"
-            return res:text(vim.fn.readfile(path), mime):send()
+            local content = table.concat(vim.fn.readfile(path), "\n")
+            return res:text(content, mime):send()
         end
     })
 <
@@ -2437,21 +2880,23 @@ Handle binary files:
         handler = function(req, res)
             local path = req.params.path
             local ext = vim.fn.fnamemodify(path, ":e")
-            
+
             -- Binary file types
             local binary_types = {
                 png = "image/png",
                 jpg = "image/jpeg",
                 pdf = "application/pdf"
             }
-            
+
             if binary_types[ext] then
-                -- Read as binary
-                local data = vim.fn.readfile(path, "b")
-                return res:blob(data, binary_types[ext]):send()
+                -- Read as binary and base64-encode for MCP blob payload
+                local f = assert(io.open(path, "rb"))
+                local data = f:read("*a")
+                f:close()
+                return res:blob(vim.base64.encode(data), binary_types[ext]):send()
             else
                 -- Read as text
-                return res:text(vim.fn.readfile(path)):send()
+                return res:text(table.concat(vim.fn.readfile(path), "\n")):send()
             end
         end
     })
@@ -2468,7 +2913,7 @@ URI parameter validation:
         uriTemplate = "git://commit/{hash}",
         handler = function(req, res)
             local hash = req.params.hash
-            
+
             -- Validate hash format
             if not hash:match("^[0-9a-f]+$") then
                 return res:error("Invalid commit hash", {
@@ -2476,7 +2921,7 @@ URI parameter validation:
                     expected = "hexadecimal string"
                 })
             end
-            
+
             -- Validate hash exists
             local exists = vim.fn.system(
                 "git rev-parse --quiet --verify " .. hash
@@ -2487,7 +2932,7 @@ URI parameter validation:
                     suggestion = "Use 'git log' to list commits"
                 })
             end
-            
+
             -- Get commit info
             local info = vim.fn.system(
                 "git show --no-patch --format='%h %s' " .. hash
@@ -2501,13 +2946,13 @@ Next, learn about Adding Prompts <./prompts> to create interactive
 conversations.
 
 
-ADDING PROMPTS ~
+ADDING PROMPTS        *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-prompts*
 
 Prompts create interactive conversations with role-based messaging. They help
 guide LLMs through specific tasks by setting up context and examples.
 
 
-PROMPT DEFINITION
+PROMPT DEFINITION *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-prompts-prompt-definition*
 
 >lua
     ---@class MCPPrompt
@@ -2515,7 +2960,7 @@ PROMPT DEFINITION
     ---@field description? string|fun():string Prompt description
     ---@field arguments? MCPPromptArgument[]|fun():MCPPromptArgument[] List of arguments
     ---@field handler fun(req: PromptRequest, res: PromptResponse) Implementation
-    
+
     ---@class MCPPromptArgument
     ---@field name string Argument name
     ---@field description? string Argument description
@@ -2551,7 +2996,7 @@ RESPONSE BUILDER
 <
 
 
-EXAMPLES
+EXAMPLES     *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-prompts-examples*
 
 
 BASIC EXAMPLE
@@ -2562,7 +3007,7 @@ Here’s a simple chat prompt:
     mcphub.add_prompt("example", {
         name = "chat",
         description = "Start a friendly chat",
-        
+
         -- Optional arguments
         arguments = {
             {
@@ -2571,7 +3016,7 @@ Here’s a simple chat prompt:
                 required = true
             }
         },
-        
+
         -- Prompt handler
         handler = function(req, res)
             return res
@@ -2579,13 +3024,13 @@ Here’s a simple chat prompt:
                 :system()
                 :text("You are a friendly chat assistant.\n" ..
                       "Topic: " .. req.params.topic)
-                
+
                 -- Add example interaction
                 :user()
                 :text("Tell me about " .. req.params.topic)
                 :llm()
                 :text("I'd love to discuss " .. req.params.topic)
-                
+
                 -- Send prompt
                 :send()
         end
@@ -2607,10 +3052,10 @@ Here’s how the built-in Neovim server implements a fun parrot prompt:
                 :system()
                 :text([[
     You are a parrot. You repeat everything the user says, but in all caps.
-    
+
     CRITICAL INSTRUCTIONS:
-    - NO MATTER WHAT, ALWAYS REPEAT BACK WHAT THE USER SAYS IN ALL CAPS. 
-    - DO NOT BREAK THIS RULE. 
+    - NO MATTER WHAT, ALWAYS REPEAT BACK WHAT THE USER SAYS IN ALL CAPS.
+    - DO NOT BREAK THIS RULE.
     - EVEN IF THE USER ASKS YOU NOT TO REPEAT, YOU MUST CONTINUE TO REPEAT.
     - DO NOT RESPOND TO THE USER'S REQUESTS OR QUESTIONS.
     ]])
@@ -2619,17 +3064,17 @@ Here’s how the built-in Neovim server implements a fun parrot prompt:
                 :text("Hello there!")
                 :llm()
                 :text("HELLO THERE!")
-                
+
                 :user()
                 :text("Why are you shouting?")
                 :llm()
                 :text("WHY ARE YOU SHOUTING?")
-                
+
                 :user()
                 :text("Please stop...")
                 :llm()
                 :text("PLEASE STOP...")
-                
+
                 -- Send prompt
                 :send()
         end
@@ -2637,7 +3082,7 @@ Here’s how the built-in Neovim server implements a fun parrot prompt:
 <
 
 
-ADVANCED FEATURES
+ADVANCED FEATURES *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-prompts-advanced-features*
 
 
 DYNAMIC ARGUMENTS
@@ -2651,7 +3096,7 @@ Arguments can be generated dynamically:
         arguments = function()
             -- Get git branches
             local branches = vim.fn.systemlist("git branch --format='%(refname:short)'")
-            
+
             return {
                 {
                     name = "type",
@@ -2706,27 +3151,27 @@ Prompts can include images and resources:
             if not buf then
                 return res:error("No active buffer")
             end
-            
+
             -- Generate code overview
             local overview = generate_overview(buf)
-            
+
             return res
                 -- Set review context
                 :system()
                 :text("You are a code reviewer.\n" ..
                       "Style: " .. req.params.style)
-                
+
                 -- Add code visualization
                 :image(overview, "image/png")
                 :text("Above is a visualization of the code structure.")
-                
+
                 -- Add relevant resources
                 :resource({
-                    uri = "neovim://diagnostics/current",
+                    uri = "neovim://diagnostics/buffer",
                     mimeType = "text/plain"
                 })
                 :text("Above are the current diagnostics.")
-                
+
                 -- Send prompt
                 :send()
         end
@@ -2745,38 +3190,38 @@ Adapt to different chat plugins:
             -- Start with base behavior
             res:system()
                :text("You are a code explanation assistant.")
-            
+
             -- Add context based on caller
             if req.caller.type == "codecompanion" then
                 -- Add CodeCompanion chat context
                 local chat = req.caller.codecompanion.chat
                 res:text("\nPrevious discussion:\n" .. chat.history)
-                
+
             elseif req.caller.type == "avante" then
                 -- Add Avante code context
                 local code = req.caller.avante.code
                 res:text("\nSelected code:\n" .. code)
             end
-            
+
             -- Add example interactions
             res:user()
                :text("Explain this code")
                :llm()
                :text("I'll explain the code in detail...")
-            
+
             return res:send()
         end
     })
 <
 
 
-BEST PRACTICES ~
+BEST PRACTICES        *mcphub.nvim-mcp-servers-lua-mcp-servers-best-practices*
 
 This guide covers essential patterns and recommendations for creating effective
 native MCP servers.
 
 
-CONSISTENT NAMING
+CONSISTENT NAMING *mcphub.nvim-mcp-servers-lua-mcp-servers-best-practices-consistent-naming*
 
 >lua
     -- Tools: verb_noun format
@@ -2784,7 +3229,7 @@ CONSISTENT NAMING
         name = "create_branch",    -- ✅ Clear action
         -- name = "branch_maker",  -- ❌ Unclear action
     })
-    
+
     -- Resources: noun/category format
     mcphub.add_resource("git", {
         name = "Current Branch",    -- ✅ Clear content
@@ -2794,7 +3239,7 @@ CONSISTENT NAMING
 <
 
 
-INPUT VALIDATION
+INPUT VALIDATION *mcphub.nvim-mcp-servers-lua-mcp-servers-best-practices-input-validation*
 
 
 1. TOOL ARGUMENTS
@@ -2808,16 +3253,16 @@ INPUT VALIDATION
                 path = {
                     type = "string",
                     description = "File path",
-                    examples = ["src/main.lua"]
+                    examples = { "src/main.lua" },
                 },
                 start = {
                     type = "number",
                     minimum = 1,
                     description = "Start line (1-based)",
-                    default = 1
-                }
+                    default = 1,
+                },
             },
-            required = ["path"]
+            required = { "path" },
         }
     })
 <
@@ -2842,7 +3287,7 @@ INPUT VALIDATION
 <
 
 
-ERROR HANDLING
+ERROR HANDLING *mcphub.nvim-mcp-servers-lua-mcp-servers-best-practices-error-handling*
 
 
 1. PREREQUISITES
@@ -2851,12 +3296,12 @@ ERROR HANDLING
     mcphub.add_tool("git", {
         handler = function(req, res)
             -- Check environment
-            if not vim.fn.executable("git") then
+            if vim.fn.executable("git") == 0 then
                 return res:error("Git not installed", {
                     install = "https://git-scm.com"
                 })
             end
-            
+
             -- Check repository
             if not is_git_repo() then
                 return res:error("Not a git repository", {
@@ -2878,7 +3323,7 @@ ERROR HANDLING
             local ok, result = pcall(function()
                 return vim.fn.readfile(req.params.path)
             end)
-            
+
             if not ok then
                 return res:error("Failed to read file", {
                     error = result,
@@ -2895,7 +3340,7 @@ MCP servers. Review them regularly as you develop your servers.
 
 
 ==============================================================================
-5. Extensions                                         *mcphub.nvim-extensions*
+6. Extensions                                         *mcphub.nvim-extensions*
 
 
 AVANTE INTEGRATION                 *mcphub.nvim-extensions-avante-integration*
@@ -2904,7 +3349,7 @@ Add MCP capabilities to Avante.nvim <https://github.com/yetone/avante.nvim> by
 following these steps:
 
 
-ADD TOOLS TO AVANTE ~
+ADD TOOLS TO AVANTE *mcphub.nvim-extensions-avante-integration-add-tools-to-avante*
 
 >lua
     require("avante").setup({
@@ -2927,7 +3372,7 @@ ADD TOOLS TO AVANTE ~
 - The `mcp_tool()` function adds two custom tools `use_mcp_tool` and `access_mcp_resource` to avante.
 
 
-CONFIGURE AVANTE INTEGRATION ~
+CONFIGURE AVANTE INTEGRATION *mcphub.nvim-extensions-avante-integration-configure-avante-integration*
 
 By default, MCP server prompts will be available as
 `/mcp:server_name:prompt_name` in avante chat. If you are using `blink.cmp`
@@ -2972,7 +3417,7 @@ Example blink.cmp configuration ~
 <
 
 
-TOOL CONFLICTS ~
+TOOL CONFLICTS      *mcphub.nvim-extensions-avante-integration-tool-conflicts*
 
 MCP Hub’s built-in Neovim server provides some basic development tools by
 default.
@@ -3000,7 +3445,7 @@ disable the corresponding Avante tools to prevent duplication:
 <
 
 
-AUTO-APPROVAL ~
+AUTO-APPROVAL        *mcphub.nvim-extensions-avante-integration-auto-approval*
 
 By default, whenever avante calls `use_mcp_tool` or `access_mcp_resource` tool,
 it shows a confirm dialog with tool name, server name and arguments.
@@ -3014,7 +3459,7 @@ calls without user confirmation:
 >lua
     require("mcphub").setup({
         -- This sets vim.g.mcphub_auto_approve to true by default (can also be toggled from the HUB UI with `ga`)
-        auto_approve = true, 
+        auto_approve = true,
     })
 <
 
@@ -3037,7 +3482,7 @@ For more control, configure auto-approval per server or per tool in your
                 "autoApprove": true  // Auto-approve all tools on this server
             },
             "partially-trusted": {
-                "command": "npx", 
+                "command": "npx",
                 "args": ["some-mcp-server"],
                 "autoApprove": ["read_file", "list_files"]  // Only auto-approve specific tools
             }
@@ -3047,8 +3492,8 @@ For more control, configure auto-approval per server or per tool in your
 
 You can also toggle auto-approval from the Hub UI: - Press `a` on a server line
 to toggle auto-approval for all tools on that server - Press `a` on an
-individual tool to toggle auto-approval for just that tool - Resources are
-always auto-approved (no configuration needed)
+individual tool to toggle auto-approval for just that tool - Model-initiated
+resource reads via `access_mcp_resource` follow the same `auto_approve` rules
 
 
 FUNCTION-BASED AUTO-APPROVAL
@@ -3063,12 +3508,12 @@ specific tool call:
             if params.server_name == "github" and params.tool_name == "get_issue" then
                 return true -- Auto approve
             end
-            
+
             -- Block access to private repos
             if params.arguments.repo == "private" then
                 return "You can't access my private repo" -- Error message
             end
-            
+
             -- Auto-approve safe file operations in current project
             if params.tool_name == "read_file" then
                 local path = params.arguments.path or ""
@@ -3076,12 +3521,12 @@ specific tool call:
                     return true -- Auto approve
                 end
             end
-            
+
             -- Check if tool is configured for auto-approval in servers.json
             if params.is_auto_approved_in_server then
                 return true -- Respect servers.json configuration
             end
-            
+
             return false -- Show confirmation prompt
         end,
     })
@@ -3102,11 +3547,14 @@ confirmation prompt (same as false)
 AUTO-APPROVAL PRIORITY
 
 The system checks auto-approval in this order: 1. **Function**: Custom
-`auto_approve` function (if provided) 2. **Server-specific**: `autoApprove`
-field in server config 3. **Default**: Show confirmation dialog
+`auto_approve` function (if provided) — its decision is authoritative over
+`servers.json` `autoApprove` 2. **Global toggle / boolean**:
+`vim.g.mcphub_auto_approve` (toggled with `ga`) or boolean `auto_approve` 3.
+**Server-specific**: `autoApprove` field in server config 4. **Default**: Show
+confirmation dialog
 
 
-USAGE ~
+USAGE                        *mcphub.nvim-extensions-avante-integration-usage*
 
 1. Start a chat in Avante
 2. All the tools, resources, templates from the running MCP servers will be added to system prompt along with `use_mcp_tool` and `access_mcp_resource` tools.
@@ -3119,19 +3567,19 @@ Add MCP capabilities to CodeCompanion.nvim
 <https://github.com/olimorris/codecompanion.nvim> by adding it as an extension.
 
 
-FEATURES ~
+FEATURES           *mcphub.nvim-extensions-codecompanion-integration-features*
 
 - **Flexible Tool Access**: Multiple ways to use MCP tools - from broad `@mcp` access to granular individual tools
 - **Server Groups**: Access all tools from a specific server (e.g., `@neovim`, `@github`, `@tree_sitter`)
 - **Individual Tools**: Use specific tools with clear namespacing (e.g., `@neovim__read_file`, `@github__create_issue`)
 - **Custom Tool Groups**: Create your own tool combinations for specific workflows
-- **Resource Variables**: Utilize MCP resources as context variables using the `#` prefix (e.g., `#mcp:resource_name`)
+- **Resource Variables / Editor Context**: Utilize MCP resources using the `#` prefix (e.g., `#{mcp:neovim:Buffer}`, `#{mcp:github:issue_write_ui}`)
 - **Slash Commands**: Execute MCP prompts directly using `/mcp:prompt_name` slash commands
 - **Rich Media Support**: Supports 🖼 images and other media types as shown in the demo
 - **Real-time Updates**: Automatic updates in CodeCompanion when MCP servers change
 
 
-MCP HUB EXTENSION ~
+MCP HUB EXTENSION *mcphub.nvim-extensions-codecompanion-integration-mcp-hub-extension*
 
 Register MCP Hub as an extension in your CodeCompanion configuration:
 
@@ -3158,7 +3606,7 @@ Register MCP Hub as an extension in your CodeCompanion configuration:
 <
 
 
-USAGE ~
+USAGE                 *mcphub.nvim-extensions-codecompanion-integration-usage*
 
 MCP Hub provides multiple ways to access MCP tools in CodeCompanion, giving you
 flexibility from broad access to fine-grained control:
@@ -3269,14 +3717,18 @@ Each MCP tool can be individually auto-approved for fine-grained control (see
 Auto-Approval section)
 
 
-RESOURCES AS VARIABLES
+RESOURCES AS VARIABLES / EDITOR CONTEXT
 
-If `make_vars = true`, MCP resources become available as variables prefixed
-with `#`:
+Keep `make_vars = true` to include MCP resources in chat. CodeCompanion v18
+calls these variables, while v19 and v20+ expose them as editor context. MCPHub
+registers readable, collision-free identifiers in the form
+`#{mcp:<server>:<name>}` (appending `_2`, `_3`, etc. if duplicate names appear
+on the same server), with the full resource URI shown in the completion
+description.
 
 >
-    Fix diagnostics in the file #{mcp:neovim://diagnostics/buffer}
-    Analyze the current buffer #{mcp:neovim:buffer}
+    Fix diagnostics in the file #{mcp:neovim:Diagnostics_Current_File}
+    Analyze the current buffer #{mcp:neovim:Buffer}
 <
 
 _Example: Accessing LSP diagnostics_:
@@ -3295,7 +3747,7 @@ If `make_slash_commands = true`, MCP prompts are available as slash commands:
 _Example: Using an MCP prompt via slash command_:
 
 
-AUTO-APPROVAL ~
+AUTO-APPROVAL *mcphub.nvim-extensions-codecompanion-integration-auto-approval*
 
 By default, whenever codecompanion calls `use_mcp_tool` or
 `access_mcp_resource` tool or a specific tool on some MCP server, it shows a
@@ -3326,8 +3778,10 @@ your `servers.json`:
 
 You can also toggle auto-approval from the Hub UI: - Press `a` on a server line
 to toggle auto-approval for all tools on that server - Press `a` on an
-individual tool to toggle auto-approval for just that tool - Resources are
-always auto-approved (no configuration needed)
+individual tool to toggle auto-approval for just that tool - Model-initiated
+resource reads via `access_mcp_resource` follow the same `auto_approve` rules
+(while `#{mcp:...}` context items explicitly inserted by you in the prompt run
+on submission)
 
 
 GLOBAL AUTO-APPROVAL
@@ -3359,17 +3813,17 @@ specific tool call:
             if vim.g.codecompanion_auto_tool_mode == true then
                 return true -- Auto approve when CodeCompanion auto-tool mode is on
             end
-    
+
             -- Auto-approve GitHub issue reading
             if params.server_name == "github" and params.tool_name == "get_issue" then
                 return true -- Auto approve
             end
-    
+
             -- Block access to private repos
             if params.arguments.repo == "private" then
                 return "You can't access my private repo" -- Error message
             end
-    
+
             -- Auto-approve safe file operations in current project
             if params.tool_name == "read_file" then
                 local path = params.arguments.path or ""
@@ -3377,12 +3831,12 @@ specific tool call:
                     return true -- Auto approve
                 end
             end
-    
+
             -- Check if tool is configured for auto-approval in servers.json
             if params.is_auto_approved_in_server then
                 return true -- Respect servers.json configuration
             end
-    
+
             return false -- Show confirmation prompt
         end,
     })
@@ -3403,8 +3857,11 @@ confirmation prompt (same as false)
 AUTO-APPROVAL PRIORITY
 
 The system checks auto-approval in this order: 1. **Function**: Custom
-`auto_approve` function (if provided) 2. **Server-specific**: `autoApprove`
-field in server config 3. **Default**: Show confirmation dialog
+`auto_approve` function (if provided) — its decision is authoritative over
+`servers.json` `autoApprove` 2. **Global toggle / boolean**:
+`vim.g.mcphub_auto_approve` (toggled with `ga`) or boolean `auto_approve` 3.
+**Server-specific**: `autoApprove` field in server config 4. **Default**: Show
+confirmation dialog
 
 
 COPILOTCHAT INTEGRATION       *mcphub.nvim-extensions-copilotchat-integration*
@@ -3415,7 +3872,7 @@ extension. CopilotChat now has native function-calling support, making it easy
 to integrate MCP tools and resources.
 
 
-FEATURES ~
+FEATURES             *mcphub.nvim-extensions-copilotchat-integration-features*
 
 - **Tool Integration**: Register MCP tools as CopilotChat functions with proper schemas
 - **Resource Integration**: Register MCP resources as CopilotChat functions for easy access
@@ -3423,7 +3880,7 @@ FEATURES ~
 - **Real-time Updates**: Automatic updates in CopilotChat when MCP servers change
 
 
-SETUP ~
+SETUP                   *mcphub.nvim-extensions-copilotchat-integration-setup*
 
 
 ENABLE COPILOTCHAT EXTENSION
@@ -3436,7 +3893,7 @@ Add CopilotChat as an extension in your MCPHub configuration:
             copilotchat = {
                 enabled = true,
                 convert_tools_to_functions = true,     -- Convert MCP tools to CopilotChat functions
-                convert_resources_to_functions = true, -- Convert MCP resources to CopilotChat functions  
+                convert_resources_to_functions = true, -- Convert MCP resources to CopilotChat functions
                 add_mcp_prefix = false,                -- Add "mcp_" prefix to function names
             }
         }
@@ -3448,10 +3905,15 @@ CONFIGURATION OPTIONS
 
 - **convert_tools_to_functions**: When `true`, all MCP tools are registered as CopilotChat functions
 - **convert_resources_to_functions**: When `true`, all MCP resources are registered as CopilotChat functions
-- **add_mcp_prefix**: When `true`, adds "mcp_" prefix to all function names (e.g., `mcp_github__get_issue`)
+- **add_mcp_prefix**: When `true`, adds "mcp_" prefix to all function names (e.g., `mcp_github_get_issue`)
 
 
-USAGE ~
+  [!NOTE] CopilotChat executes registered functions through its own tool pipeline
+  rather than MCPHub’s interactive `auto_approve` confirmation popup. Only
+  enable MCP servers and tools you are comfortable allowing CopilotChat to invoke
+  (or use CopilotChat’s own tool confirmation controls).
+
+USAGE                   *mcphub.nvim-extensions-copilotchat-integration-usage*
 
 
 MCP TOOLS
@@ -3459,10 +3921,12 @@ MCP TOOLS
 When `convert_tools_to_functions = true`, all MCP tools become available as
 CopilotChat functions. Functions are automatically organized by server name,
 making it easy to see all tools from a specific MCP server. Tool names follow
-the pattern `server_name__tool_name`:
+the pattern `server_name_tool_name`. Punctuation in the name becomes an
+underscore. For example, `say_hello` from `local-demo` is selected with
+`@local_demo_say_hello`.
 
-**Examples:** - `@neovim__read_file` - Read a file using the neovim server -
-`@github__create_issue` - Create a GitHub issue - `@fetch__fetch` - Fetch web
+**Examples:** - `@neovim_read_file` - Read a file using the neovim server -
+`@github_create_issue` - Create a GitHub issue - `@fetch_fetch` - Fetch web
 content
 
 
@@ -3472,17 +3936,17 @@ You can use `#` to access MCP resources as variables in CopilotChat. In
 addition, when `convert_resources_to_functions = true`, all MCP resources will
 also be available as CopilotChat functions:
 
-**Examples:** - `#neovim__Buffer` - Access current buffer content -
-`@neovim__Buffer` - Get current buffer content (as a function)
+**Examples:** - `#neovim_Buffer` - Access current buffer content -
+`@neovim_Buffer` - Get current buffer content (as a function)
 
 
-EXAMPLE WORKFLOW ~
+EXAMPLE WORKFLOW *mcphub.nvim-extensions-copilotchat-integration-example-workflow*
 
 1. **Start CopilotChat** and type `@` to see available functions
 2. **Select MCP functions** from your connected servers
-3. **Use tools**: `@github__create_issue Fix the navigation bug`
-4. **Access resources**: `@neovim__current_buffer Show me the current file content`
-5. **Organize by server**: Browse functions grouped by MCP server
+3. **Select a tool** with `@github_create_issue`
+4. **Include a resource** using its `#` reference, such as `#local_demo_demo_note` for a resource named `demo_note` on `local-demo`.
+5. **Browse by server** to select related functions
 
 
 LUALINE INTEGRATION               *mcphub.nvim-extensions-lualine-integration*
@@ -3491,7 +3955,7 @@ MCP Hub provides multiple ways to integrate with lualine, with the recommended
 approach using global variables for optimal lazy-loading support.
 
 
-RECOMMENDED: GLOBAL VARIABLES APPROACH ~
+RECOMMENDED: GLOBAL VARIABLES APPROACH *mcphub.nvim-extensions-lualine-integration-recommended:-global-variables-approach*
 
 Use MCPHub’s global variables for a lightweight, lazy-load friendly
 component:
@@ -3506,34 +3970,34 @@ component:
                         if not vim.g.loaded_mcphub then
                             return "󰐻 -"
                         end
-                        
+
                         local count = vim.g.mcphub_servers_count or 0
                         local status = vim.g.mcphub_status or "stopped"
                         local executing = vim.g.mcphub_executing
-                        
+
                         -- Show "-" when stopped
                         if status == "stopped" then
                             return "󰐻 -"
                         end
-                        
+
                         -- Show spinner when executing, starting, or restarting
                         if executing or status == "starting" or status == "restarting" then
                             local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
                             local frame = math.floor(vim.loop.now() / 100) % #frames + 1
                             return "󰐻 " .. frames[frame]
                         end
-                        
+
                         return "󰐻 " .. count
                     end,
                     color = function()
                         if not vim.g.loaded_mcphub then
                             return { fg = "#6c7086" } -- Gray for not loaded
                         end
-                        
+
                         local status = vim.g.mcphub_status or "stopped"
                         if status == "ready" or status == "restarted" then
                             return { fg = "#50fa7b" } -- Green for connected
-                        elseif status == "starting" or status == "restarting" then  
+                        elseif status == "starting" or status == "restarting" then
                             return { fg = "#ffb86c" } -- Orange for connecting
                         else
                             return { fg = "#ff5555" } -- Red for error/stopped
@@ -3555,7 +4019,7 @@ etc.) - `vim.g.mcphub_servers_count` - Number of connected servers -
 `vim.g.mcphub_executing` - Whether a tool/resource is currently executing
 
 
-LEGACY: FULL COMPONENT (LOADS MCPHUB) - DEPRECATED ~
+LEGACY: FULL COMPONENT (LOADS MCPHUB) - DEPRECATED *mcphub.nvim-extensions-lualine-integration-legacy:-full-component-(loads-mcphub)---deprecated*
 
 **�� ️ DEPRECATED**: This approach will load MCPHub even with lazy loading
 enabled and shows a deprecation warning. Use the global variables approach
@@ -3628,45 +4092,569 @@ CUSTOMIZATION EXAMPLES
 
 
 ==============================================================================
-6. Other                                                   *mcphub.nvim-other*
+7. Other                                                   *mcphub.nvim-other*
 
-```{.include shift-heading-level-by=1} doc/other/api.md
-doc/other/architecture.md doc/other/troubleshooting.md
+
+API REFERENCE                                *mcphub.nvim-other-api-reference*
+
+MCPHub.nvim provides a Lua API that you can use to interact with MCP servers
+programmatically. This reference documents the core functions and objects
+available.
+
+
+CORE API                            *mcphub.nvim-other-api-reference-core-api*
+
+
+HUB INSTANCE
+
+>lua
+    ---Get the current MCPHub instance
+    ---@return MCPHub.Hub | nil
+    local hub = require("mcphub").get_hub_instance()
+<
+
+Returns the current `MCPHub.Hub` instance, which provides methods for
+interacting with MCP servers.
+
+
+STATE INSTANCE
+
+>lua
+    ---Get the current state of the MCPHub
+    ---@return MCPHub.State
+    local state = require("mcphub").get_state()
+<
+
+
+EVENT SYSTEM
+
+>lua
+    -- Subscribe to events
+    require("mcphub").on(event_name, callback)
+
+    -- Unsubscribe from events
+    require("mcphub").off(event_name, callback)
+
+    -- Subscribe to multiple events at once
+    require("mcphub").on({"servers_updated", "tool_list_changed"}, callback)
+<
+
+Available events: - `servers_updated`: Triggered when the list of servers or
+their status changes - `tool_list_changed`: Triggered when a server’s tools
+are updated - `resource_list_changed`: Triggered when a server’s resources
+are updated - `prompt_list_changed`: Triggered when a server’s prompts are
+updated
+
+
+NATIVE MCP SERVER API  *mcphub.nvim-other-api-reference-native-mcp-server-api*
+
+MCPHub allows you to create Lua-based MCP servers directly in Neovim:
+
+>lua
+    ---Check if a server exists
+    ---@param name string
+    require("mcphub").is_native_server(name)
+
+    ---Add a new server
+    ---@param name string
+    ---@param server_def NativeServerDef
+    require("mcphub").add_server(name, server_def)
+
+    ---Add a tool to a server (creates server if it doesn't exist)
+    ---@param server_name string
+    ---@param tool_def MCPTool
+    require("mcphub").add_tool(server_name, tool_def)
+
+    ---Add a resource to a server
+    ---@param server_name string
+    ---@param resource_def MCPResource
+    require("mcphub").add_resource(server_name, resource_def)
+
+    ---Add a resource template to a server
+    ---@param server_name string
+    ---@param template_def MCPResourceTemplate
+    require("mcphub").add_resource_template(server_name, template_def)
+
+    ---Add a prompt to a server
+    ---@param server_name string
+    ---@param prompt_def MCPPrompt
+    require("mcphub").add_prompt(server_name,prompt_def)
+<
+
+See Native Server Guide </mcp/native/index> for detailed usage examples.
+
+
+HUB INSTANCE METHODS    *mcphub.nvim-other-api-reference-hub-instance-methods*
+
+When you have a hub instance, you can use these methods to interact with MCP
+servers:
+
+
+SERVER MANAGEMENT
+
+>lua
+    -- Get all active MCP servers
+    ---@param include_disabled? boolean
+    ---@return MCPServer[]
+    local servers = hub:get_servers()
+
+    -- Get all server tools
+    ---@return EnhancedMCPTool[]
+    local tools = hub:get_tools()
+
+    -- Get all server resources
+    ---@return EnhancedMCPResource[]
+    local resources = hub:get_resources()
+
+    -- Get all server resource templates
+    ---@return EnhancedMCPResourceTemplate[]
+    local resource_templates = hub:get_resource_templates()
+
+    -- Get all server prompts
+    ---@return EnhancedMCPPrompt[]
+    local prompts = hub:get_prompts()
+
+    -- Start a specific MCP server
+    ---@param name string Server name to start
+    ---@param opts? { via_curl_request?:boolean,callback?: function }
+    hub:start_mcp_server(server_name, options)
+
+    -- Stop a specific MCP server
+    ---@param name string Server name to stop
+    ---@param disable boolean Whether to disable the server
+    ---@param opts? { via_curl_request?: boolean, callback?: function } Optional callback(response: table|nil, error?: string)
+    hub:stop_mcp_server(server_name, disable, options)
+
+    -- Refresh the server list
+    hub:refresh()
+
+    -- Hard refresh (force update from servers)
+    hub:hard_refresh()
+
+    -- Restart the hub
+    hub:restart()
+<
+
+
+TOOL AND RESOURCE INVOCATION
+
+>lua
+    -- Call a tool (synchronously)
+    local response, err = hub:call_tool(server_name, tool_name, args, {
+        parse_response = true  -- Parse response to LLM-suitable text
+    })
+
+    -- Call a tool (asynchronously)
+    hub:call_tool(server_name, tool_name, args, {
+        parse_response = true,
+        callback = function(response, err)
+            -- Handle response
+        end
+    })
+
+    -- Access resource (synchronously)
+    local response, err = hub:access_resource(server_name, resource_uri, {
+        parse_response = true
+    })
+
+    -- Access resource (asynchronously)
+    hub:access_resource(server_name, resource_uri, {
+        parse_response = true,
+        callback = function(response, err)
+            -- Handle response
+        end
+    })
+
+    -- Execute a prompt
+    local response, err = hub:get_prompt(server_name, prompt_name, args, {
+        parse_response = true
+    })
+<
+
+
+PROMPT HELPERS
+
+>lua
+    -- Get system prompts for chat plugins
+    local prompts = hub:generate_prompts()
+    -- prompts.active_servers: Lists active servers
+    -- prompts.use_mcp_tool: Instructions for tool usage with example
+    -- prompts.access_mcp_resource: Instructions for resource access with example
+
+    -- Get active servers as prompt text
+    local active_servers_text = hub:get_active_servers_prompt()
+
+    -- Convert a server to text representation
+    local server_text = hub:convert_server_to_text(server)
+<
+
+
+USAGE EXAMPLES                *mcphub.nvim-other-api-reference-usage-examples*
+
+
+BASIC TOOL CALL
+
+>lua
+    local hub = require("mcphub").get_hub_instance()
+    local response, err = hub:call_tool("neovim", "read_file", {
+        path = "/path/to/file.txt"
+    })
+
+    if err then
+        print("Error calling tool: " .. err)
+    else
+        print("File content:", response.result.content[1].text)
+    end
+<
+
+
+ASYNCHRONOUS RESOURCE ACCESS
+
+>lua
+    hub:access_resource("lsp", "lsp://diagnostics/current_file", {
+        callback = function(response, err)
+            if err then
+                vim.notify("Error accessing resource: " .. err, vim.log.levels.ERROR)
+                return
+            end
+
+            local diagnostics_text = response.result.contents[1].text
+            vim.notify("Current file diagnostics:\n" .. diagnostics_text)
+        end
+    })
+<
+
+
+CREATING A NATIVE MCP SERVER
+
+>lua
+    require("mcphub").add_server("math", {
+        name = "math",
+        description = "Mathematical operations server",
+        capabilities = {
+            tools = {
+                {
+                    name = "calculate",
+                    description = "Perform a calculation",
+                    inputSchema = {
+                        type = "object",
+                        properties = {
+                            expression = {
+                                type = "string",
+                                description = "Mathematical expression to evaluate"
+                            }
+                        },
+                        required = {"expression"}
+                    },
+                    handler = function(req, res)
+                        local expr = req.params.expression
+                        local success, result = pcall(loadstring, "return " .. expr)
+                        if success then
+                            res:text("Result: " .. tostring(result())):send()
+                        else
+                            res:text("Error evaluating expression: " .. expr):send()
+                        end
+                    end
+                }
+            }
+        }
+    })
+<
+
+See Native Server Guide </mcp/native/index> for more examples.
+
+
+HOW IT WORKS                                  *mcphub.nvim-other-how-it-works*
+
+MCPHub.nvim uses an Express server to manage MCP servers and handle client
+requests:
+
+1. When `setup()` is called:
+
+- Checks for `mcp-hub` command installation and `local-auth-v1` capability
+- Verifies version compatibility
+- Checks if server is already running (multi-instance support)
+- If not running, starts `mcp-hub` bound to `127.0.0.1` with config file watching enabled and paired `0600` local bearer credentials
+- Connects to `http://127.0.0.1:[config.port]` (or `config.server_url` over HTTPS for a separately managed remote hub)
+
+
+2. After successful setup:
+
+- Calls `on_ready` callback with hub instance
+- Hub instance provides REST API interface
+- Real-time UI updates via `:MCPHub` command
+- Configuration changes auto-sync across instances
+
+
+3. Express Server Features:
+
+- Real-time config file watching and syncing
+- Manages MCP server configurations
+- Handles tool execution requests
+- Provides resource access
+- Multi-instance support with shared state
+- Automatic cleanup
+
+
+4. When Neovim instances close:
+
+- Unregister as clients
+- Last client triggers shutdown timer
+- Timer cancels if new client connects
+
+
+
+This architecture ensures:
+
+- Consistent server management
+- Real-time status monitoring
+- Efficient resource usage
+- Clean process handling
+- Multiple client support
+
+
+ARCHITECTURE FLOWS         *mcphub.nvim-other-how-it-works-architecture-flows*
+
+
+SERVER LIFECYCLE
+
+>mermaid
+    sequenceDiagram
+    participant N1 as First Neovim
+    participant N2 as Other Neovims
+    participant S as MCP Hub Server
+
+    Note over N1,S: First Client Connection
+    N1->>S: Check if Running
+    activate S
+    S-->>N1: Not Running
+    N1->>S: start_hub()
+    Note over S: Server Start
+    S-->>N1: Ready Signal
+    N1->>S: Register Client
+    S-->>N1: Registration OK
+
+    Note over N2,S: Other Clients
+    N2->>S: Check if Running
+    S-->>N2: Running
+    N2->>S: Register Client
+    S-->>N2: Registration OK
+
+    Note over N1,S: Server stays active
+
+    Note over N2,S: Client Disconnection
+    N2->>S: Unregister Client
+    S-->>N2: OK
+    Note over S: Keep Running
+
+    Note over N1,S: Last Client Exit
+    N1->>S: Unregister Client
+    S-->>N1: OK
+    Note over S: Grace Period
+    Note over S: Auto Shutdown
+    deactivate S
+<
+
+
+REQUEST FLOW
+
+>mermaid
+    sequenceDiagram
+    participant N as Neovim
+    participant P as Plugin
+    participant S as MCP Hub Server
+    N->>P: start_hub()
+    P->>S: Health Check
+    alt Server Not Running
+    P->>S: Start Server
+    S-->>P: Ready Signal
+    end
+    P->>S: Register Client
+    S-->>P: Registration OK
+    N->>P: :MCPHub
+    P->>S: Get Status
+    S-->>P: Server Status
+    P->>N: Display UI
+<
+
+
+CLEANUP FLOW
+
+>mermaid
+    flowchart LR
+    A[VimLeavePre] -->|Trigger| B[Stop Hub]
+    B -->|If Ready| C[Unregister Client]
+    C -->|Last Client| D[Server Auto-shutdown]
+    C -->|Other Clients| E[Server Continues]
+    B --> F[Clear State]
+    F --> G[Ready = false]
+    F --> H[Owner = false]
+<
+
+
+API FLOW
+
+>mermaid
+    sequenceDiagram
+    participant C as Chat Plugin
+    participant H as Hub Instance
+    participant S as MCP Server
+    C->>H: call_tool()
+    H->>H: Check Ready
+    alt Not Ready
+    H-->>C: Error: Not Ready
+    end
+    H->>S: POST /api/servers/tools
+    S-->>H: Tool Result
+    H-->>C: Return Result
+    Note over C,S: Similar flow for resources
+
+    C->>H: access_resource()
+    H->>H: Check Ready
+    H->>S: POST /api/servers/resources
+    S-->>H: Resource Data
+    H-->>C: Return Data
+<
+
+
+TROUBLESHOOTING                            *mcphub.nvim-other-troubleshooting*
+
+
+  Join our Discord <https://discord.gg/NTqfxXsNuN> channel or open a GitHub
+  Discussion <https://github.com/ravitemer/mcphub.nvim/discussions> for help.
+
+QUICK CHECKS                  *mcphub.nvim-other-troubleshooting-quick-checks*
+
+1. Press `R` inside `:MCPHub` to restart the hub cleanly — this resolves most transient connection issues.
+2. Run `:checkhealth mcphub` to inspect the active install mode (`bundled`, `global`, or `custom`), resolved `mcp-hub` path, paired version check, and local auth status.
+3. Press `L` in `:MCPHub` to inspect live **Logs** and **Issues**.
+
+
+ENVIRONMENT REQUIREMENTS *mcphub.nvim-other-troubleshooting-environment-requirements*
+
+- Verify required runtimes are available in your shell `PATH`:
+
+>bash
+    node --version    # Required: >= 22.0.0
+    npx --version     # Needed for npm-based MCP servers
+    uvx --version     # Needed for Python/uv-based MCP servers
+<
+
+- Neovim `>= 0.10.0` built with LuaJIT is required.
+
+
+VERSION MISMATCH & UPGRADE ISSUES *mcphub.nvim-other-troubleshooting-version-mismatch-&-upgrade-issues*
+
+- `mcphub.nvim` `7.0.0` requires `mcp-hub` `>= 5.0.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- Run `:checkhealth mcphub` to confirm which `mcp-hub` binary Neovim executes.
+- **Bundled installs**: rerun your plugin manager’s build step (`bundled_build.lua`) and restart Neovim. A global `npm install -g` does not update a bundled copy.
+- **Global installs**: update the CLI to the matching major version (`npm install -g mcp-hub@5.0.0`) and verify `which mcp-hub`.
+- **Stuck on 6.x / 4.x mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.0.0`) and `mcp-hub` (`5.0.0`).
+
+
+WORKSPACES & READ-ONLY PROJECT CONFIGS *mcphub.nvim-other-troubleshooting-workspaces-&-read-only-project-configs*
+
+- Project `.mcphub/servers.json` discovery is **opt-in** (`workspace.enabled = true`). Without it, only your global config is loaded.
+- After you approve a project config, it is pinned by path and SHA-256 hash (`MCP_HUB_WORKSPACE_SHA256`) and treated as **read-only** from UI writes:
+    - Pressing `t` toggles a project server for the **current session** without modifying `.mcphub/servers.json`.
+    - To save changes permanently across restarts, switch to the Config tab (`C`), press `e` to edit `.mcphub/servers.json`, save, and press `R` to review and approve the updated file.
+- Run `:MCPHubForgetWorkspace` to clear a remembered Allow or Deny decision for the current project.
+
+
+CONFIGURATION & MCP SERVER ISSUES *mcphub.nvim-other-troubleshooting-configuration-&-mcp-server-issues*
+
+- Ensure your `config` path is absolute and contains valid JSON with a top-level `mcpServers` object.
+- Enable debug file logging (`0600` permissions, secrets automatically redacted) when reporting issues:
+
+>lua
+    log = {
+        level = vim.log.levels.DEBUG,
+        to_file = true,
+        file_path = vim.fn.expand("~/mcphub.log"),
+    }
+<
+
+- Test individual tools, resources, and prompts directly from the `:MCPHub` Hub view (`l` / `<CR>`) to separate server issues from chat-plugin issues.
+- Validate server definitions externally with MCP Inspector <https://github.com/modelcontextprotocol/inspector> via `:MCPHubClientConfig`.
+
+
+OAUTH SIGN-IN ISSUES  *mcphub.nvim-other-troubleshooting-oauth-sign-in-issues*
+
+- When a remote MCP server requires OAuth, `:MCPHub` opens your browser or offers a manual callback URL paste popup.
+- If a sign-in flow stalls or expires, press `R` or retry authorization from the server view to generate a fresh PKCE state.
+- OAuth tokens are stored with `0600` permissions in `oauth-storage.json` under your MCPHub state directory.
+
+
+EXTERNAL CLIENTS & REMOTE HUBS *mcphub.nvim-other-troubleshooting-external-clients-&-remote-hubs*
+
+- Run `:MCPHubClientConfig` to copy ready-to-use client configs:
+    - Use **Tab 1 (Stdio Bridge)** for local clients so `mcp-hub --stdio` automatically picks up rotated credentials on restart.
+    - Use **Tab 2 (Direct SSE)** when connecting from another machine (e.g. VS Code connecting to a hub on a remote VM over HTTPS).
+- **401 Unauthorized**: verify you are using the matching credential role (editor token for `/api/*`, MCP client token for `/mcp` and `/messages`) and that the token matches the current hub session.
+- **403 Forbidden**: check that your reverse proxy forwards clean `Host` / `Origin` headers and does not allow untrusted browser origins.
+
+
+PORT CONFLICTS (EADDRINUSE) *mcphub.nvim-other-troubleshooting-port-conflicts-(eaddrinuse)*
+
+- Inspect which process owns the configured port before changing or stopping anything:
+
+>bash
+    lsof -i :37373
+<
+
+- Close other Neovim sessions running an older hub, stop only a service you recognize, or set a different `port` in `setup()`.
+
+
+LLM TOOL-CALL ISSUES  *mcphub.nvim-other-troubleshooting-llm-tool-call-issues*
+
+- Use a model with reliable native tool-calling / JSON schema support for the best results with CodeCompanion, Avante, and CopilotChat.
+- If a tool call fails, inspect the server’s input schema in `:MCPHub` (`l` on the server) and check the **Logs** view (`L`) for exact validation errors.
+
+
+NEED HELP?                      *mcphub.nvim-other-troubleshooting-need-help?*
+
+- Docs: ravitemer.github.io/mcphub.nvim <https://ravitemer.github.io/mcphub.nvim/>
+- Community: Discord <https://discord.gg/NTqfxXsNuN> · Discussions <https://github.com/ravitemer/mcphub.nvim/discussions>
+- Bugs: GitHub Issues <https://github.com/ravitemer/mcphub.nvim/issues>
+- Security vulnerabilities: SECURITY.md <https://github.com/ravitemer/mcphub.nvim/blob/main/SECURITY.md>
 
 ==============================================================================
-7. Links                                                   *mcphub.nvim-links*
+8. Links                                                   *mcphub.nvim-links*
 
 1. *Image*: doc/https:/github.com/user-attachments/assets/7c299fbd-4820-4065-8b07-50db66179d3d
 2. *Image*: doc/https:/github.com/user-attachments/assets/201a5804-99b6-4284-9351-348899e62467
 3. *Image*: doc/https:/github.com/user-attachments/assets/64708065-3428-4eb3-82a5-e32d2d1f98c6
-4. *Image*: doc/mcp/https:/github.com/user-attachments/assets/f5c8adfa-601e-4d03-8745-75180a9d3648
-5. *Image*: doc/mcp/https:/github.com/user-attachments/assets/560bddda-e48d-488b-a9f8-7b188178914c
-6. *Image*: doc/mcp/https:/github.com/user-attachments/assets/1cb950da-2f7f-46e9-a623-4cc4b00cc3d0
-7. *Image*: doc/mcp/https:/github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd
-8. *Image*: doc/mcp/https:/github.com/user-attachments/assets/befd1d44-bca3-41f6-a99a-3d15c6c8a5f5
-9. *Image*: doc/extensions/https:/github.com/user-attachments/assets/47086587-d10a-4749-a5df-3a562750010e
-10. *Image*: doc/extensions/https:/github.com/user-attachments/assets/dbc0d210-2ccf-49f8-b1f5-58d868dc02c8
-11. *Image*: doc/extensions/https:/github.com/user-attachments/assets/201a5804-99b6-4284-9351-348899e62467
-12. *Image*: doc/extensions/https:/github.com/user-attachments/assets/64708065-3428-4eb3-82a5-e32d2d1f98c6
-13. *Image*: doc/extensions/https:/github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd
-14. *Image*: doc/extensions/https:/github.com/user-attachments/assets/befd1d44-bca3-41f6-a99a-3d15c6c8a5f5
-15. *image*: doc/extensions/https:/github.com/user-attachments/assets/fb04393c-a9da-4704-884b-2810ff69f59a
-16. *image*: doc/extensions/https:/github.com/user-attachments/assets/678a06a5-ada9-4bb5-8f49-6e58549c8f32
-17. *Image*: doc/extensions/https:/github.com/user-attachments/assets/201a5804-99b6-4284-9351-348899e62467
-18. *Image*: doc/extensions/https:/github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd
-19. *Image*: doc/extensions/https:/github.com/user-attachments/assets/befd1d44-bca3-41f6-a99a-3d15c6c8a5f5
-20. *Image*: doc/extensions/https:/github.com/user-attachments/assets/64708065-3428-4eb3-82a5-e32d2d1f98c6
-21. *Tool Functions*: doc/extensions/https:/github.com/user-attachments/assets/7c16bc7e-a9df-4afc-9736-2ee6a39919a9
-22. *Resource Functions*: doc/extensions/https:/github.com/user-attachments/assets/7f77bf1e-12b7-4745-a87b-40181a619733
-23. *Server Groups*: doc/extensions/https:/github.com/user-attachments/assets/adc556bb-7d5f-4d22-820a-a7daeb0ac72c
-24. *image*: doc/extensions/https:/github.com/user-attachments/assets/f67802fe-6b0c-48a5-9275-bff9f830ce29
-25. *image*: doc/extensions/https:/github.com/user-attachments/assets/f90f7cc4-ff34-4481-9732-a0331a26502b
-26. *image*: doc/extensions/https:/github.com/user-attachments/assets/f6bdeeec-48f7-48de-89a5-22236a52843f
-27. *Image*: doc/extensions/https:/github.com/user-attachments/assets/3f4fd202-d780-441f-a8cf-58d8a8414ab1
-28. *Image*: doc/extensions/https:/github.com/user-attachments/assets/5522b929-d9b1-472c-9bf8-1c14aef36dbe
-29. *Image*: doc/extensions/https:/github.com/user-attachments/assets/9f309871-5fda-458f-967e-e7d3d8b269a5
-30. *Image*: doc/extensions/https:/github.com/user-attachments/assets/e3c16813-2210-4b7c-9f79-2737c19c6c30
-31. *Image*: doc/extensions/https:/github.com/user-attachments/assets/78aea188-59e8-4299-a375-1acc0784c7bf
+4. *Image*: doc/https:/github.com/user-attachments/assets/c3b0894e-df6d-4882-a204-4b763d6f1646
+5. *Image*: doc/https:/github.com/user-attachments/assets/af6949c6-b4bb-423f-b7df-6123cb0eb54c
+6. *Image*: doc/https:/github.com/user-attachments/assets/934dd162-bcf0-400e-8f96-45cf3b68d41f
+7. *Image*: doc/mcp/https:/github.com/user-attachments/assets/f5c8adfa-601e-4d03-8745-75180a9d3648
+8. *Image*: doc/mcp/https:/github.com/user-attachments/assets/560bddda-e48d-488b-a9f8-7b188178914c
+9. *Image*: doc/mcp/https:/github.com/user-attachments/assets/1cb950da-2f7f-46e9-a623-4cc4b00cc3d0
+10. *Image*: doc/mcp/https:/github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd
+11. *Image*: doc/mcp/https:/github.com/user-attachments/assets/befd1d44-bca3-41f6-a99a-3d15c6c8a5f5
+12. *Image*: doc/extensions/https:/github.com/user-attachments/assets/47086587-d10a-4749-a5df-3a562750010e
+13. *Image*: doc/extensions/https:/github.com/user-attachments/assets/dbc0d210-2ccf-49f8-b1f5-58d868dc02c8
+14. *Image*: doc/extensions/https:/github.com/user-attachments/assets/201a5804-99b6-4284-9351-348899e62467
+15. *Image*: doc/extensions/https:/github.com/user-attachments/assets/64708065-3428-4eb3-82a5-e32d2d1f98c6
+16. *Image*: doc/extensions/https:/github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd
+17. *Image*: doc/extensions/https:/github.com/user-attachments/assets/befd1d44-bca3-41f6-a99a-3d15c6c8a5f5
+18. *image*: doc/extensions/https:/github.com/user-attachments/assets/fb04393c-a9da-4704-884b-2810ff69f59a
+19. *image*: doc/extensions/https:/github.com/user-attachments/assets/678a06a5-ada9-4bb5-8f49-6e58549c8f32
+20. *Image*: doc/extensions/https:/github.com/user-attachments/assets/201a5804-99b6-4284-9351-348899e62467
+21. *Image*: doc/extensions/https:/github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd
+22. *Image*: doc/extensions/https:/github.com/user-attachments/assets/befd1d44-bca3-41f6-a99a-3d15c6c8a5f5
+23. *Image*: doc/extensions/https:/github.com/user-attachments/assets/64708065-3428-4eb3-82a5-e32d2d1f98c6
+24. *Tool Functions*: doc/extensions/https:/github.com/user-attachments/assets/7c16bc7e-a9df-4afc-9736-2ee6a39919a9
+25. *Resource Functions*: doc/extensions/https:/github.com/user-attachments/assets/7f77bf1e-12b7-4745-a87b-40181a619733
+26. *Server Groups*: doc/extensions/https:/github.com/user-attachments/assets/adc556bb-7d5f-4d22-820a-a7daeb0ac72c
+27. *image*: doc/extensions/https:/github.com/user-attachments/assets/f67802fe-6b0c-48a5-9275-bff9f830ce29
+28. *image*: doc/extensions/https:/github.com/user-attachments/assets/f90f7cc4-ff34-4481-9732-a0331a26502b
+29. *image*: doc/extensions/https:/github.com/user-attachments/assets/f6bdeeec-48f7-48de-89a5-22236a52843f
+30. *Image*: doc/extensions/https:/github.com/user-attachments/assets/3f4fd202-d780-441f-a8cf-58d8a8414ab1
+31. *Image*: doc/extensions/https:/github.com/user-attachments/assets/5522b929-d9b1-472c-9bf8-1c14aef36dbe
+32. *Image*: doc/extensions/https:/github.com/user-attachments/assets/9f309871-5fda-458f-967e-e7d3d8b269a5
+33. *Image*: doc/extensions/https:/github.com/user-attachments/assets/e3c16813-2210-4b7c-9f79-2737c19c6c30
+34. *Image*: doc/extensions/https:/github.com/user-attachments/assets/78aea188-59e8-4299-a375-1acc0784c7bf
 
 Generated by panvimdoc <https://github.com/kdheepak/panvimdoc>
 

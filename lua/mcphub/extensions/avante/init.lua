@@ -104,72 +104,95 @@ function M.mcp_tool()
             local on_log = opts.on_log or function() end
             ---@diagnostic disable-next-line: missing-parameter
             async.run(function()
-                local hub = require("mcphub").get_hub_instance()
-                if not hub then
-                    return on_complete(nil, "MCP Hub not initialized")
-                end
-                local params = shared.parse_params(args, action_name)
-                if #params.errors > 0 then
-                    return on_complete(nil, table.concat(params.errors, "\n"))
-                end
+                local run_ok, run_err = pcall(function()
+                    local hub = require("mcphub").get_hub_instance()
+                    if not hub then
+                        return on_complete(nil, "MCP Hub not initialized")
+                    end
+                    local params = shared.parse_params(args, action_name)
+                    if #params.errors > 0 then
+                        return on_complete(nil, table.concat(params.errors, "\n"))
+                    end
 
-                local result = shared.handle_auto_approval_decision(params)
-                if result.error then
-                    return on_complete(nil, result.error)
-                end
-                local sidebar = require("avante").get()
-                if params.action == "access_mcp_resource" then
-                    if on_log and type(on_log) == "function" then
-                        on_log(
-                            string.format("Accessing `%s` resource from server `%s`", params.uri, params.server_name)
-                        )
+                    local result = shared.handle_auto_approval_decision(params)
+                    if result.error then
+                        return on_complete(nil, result.error)
                     end
-                    hub:access_resource(params.server_name, params.uri, {
-                        parse_response = true,
-                        caller = {
-                            type = "avante",
-                            avante = sidebar,
-                            auto_approve = result.approve,
-                        },
-                        callback = function(result, err)
-                            --result has .text and .images [{mimeType, data}]
-                            on_complete(result.text, err)
-                        end,
-                    })
-                elseif params.action == "use_mcp_tool" then
-                    if on_log and type(on_log) == "function" then
-                        on_log(
-                            string.format(
-                                "Calling tool `%s` on server `%s` with arguments: %s",
-                                params.tool_name,
-                                params.server_name,
-                                vim.inspect(params.arguments, {
-                                    indent = "  ",
-                                    depth = 2,
-                                    process = function(item)
-                                        return truncate_utf8(item, 80)
-                                    end,
-                                })
+                    local avante_ok, avante = pcall(require, "avante")
+                    local sidebar = avante_ok
+                            and type(avante) == "table"
+                            and type(avante.get) == "function"
+                            and avante.get()
+                        or nil
+                    if params.action == "access_mcp_resource" then
+                        if on_log and type(on_log) == "function" then
+                            on_log(
+                                string.format(
+                                    "Accessing `%s` resource from server `%s`",
+                                    params.uri,
+                                    params.server_name
+                                )
                             )
-                        )
+                        end
+                        hub:access_resource(params.server_name, params.uri, {
+                            parse_response = true,
+                            caller = {
+                                type = "avante",
+                                avante = sidebar,
+                                auto_approve = result.approve,
+                            },
+                            callback = function(res, err)
+                                -- res has .text and .images [{mimeType, data}]
+                                if err or not res then
+                                    on_complete(
+                                        nil,
+                                        err and tostring(err) or ("No response from accessing resource " .. params.uri)
+                                    )
+                                else
+                                    on_complete(res.text, nil)
+                                end
+                            end,
+                        })
+                    elseif params.action == "use_mcp_tool" then
+                        if on_log and type(on_log) == "function" then
+                            on_log(
+                                string.format(
+                                    "Calling tool `%s` on server `%s` with arguments: %s",
+                                    params.tool_name,
+                                    params.server_name,
+                                    vim.inspect(params.arguments, {
+                                        indent = "  ",
+                                        depth = 2,
+                                        process = function(item)
+                                            return truncate_utf8(item, 80)
+                                        end,
+                                    })
+                                )
+                            )
+                        end
+                        hub:call_tool(params.server_name, params.tool_name, params.arguments, {
+                            parse_response = true,
+                            caller = {
+                                type = "avante",
+                                avante = sidebar,
+                                auto_approve = result.approve,
+                            },
+                            callback = function(res, err)
+                                if err or not res then
+                                    on_complete(nil, err and tostring(err) or "No response from tool call")
+                                elseif res.error then
+                                    on_complete(nil, res.error)
+                                else
+                                    on_complete(res.text, nil)
+                                end
+                            end,
+                        })
+                    else
+                        return on_complete(nil, "Invalid action type")
                     end
-                    hub:call_tool(params.server_name, params.tool_name, params.arguments, {
-                        parse_response = true,
-                        caller = {
-                            type = "avante",
-                            avante = sidebar,
-                            auto_approve = result.approve,
-                        },
-                        callback = function(result, err)
-                            if result.error then
-                                on_complete(nil, result.error)
-                            else
-                                on_complete(result.text, err)
-                            end
-                        end,
-                    })
-                else
-                    return on_complete(nil, "Invalid action type")
+                end)
+                if not run_ok then
+                    on_complete(nil, tostring(run_err))
                 end
             end)
         end
@@ -190,8 +213,7 @@ function M.mcp_tool()
         }
         M[action_name] = schema
     end
-    ---@diagnostic disable-next-line: redundant-return-value
-    return unpack(vim.tbl_values(tool_schemas))
+    return tool_schemas.use_mcp_tool, tool_schemas.access_mcp_resource
 end
 
 ---@param config MCPHub.Extensions.AvanteConfig

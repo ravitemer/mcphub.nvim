@@ -39,14 +39,18 @@ M.SSEHandlers = {
     ---@param hub MCPHub.Hub Hub instance
     handle_sse_event = function(event, data, hub)
         local is_ui_shown = State.ui_instance and State.ui_instance.is_shown or false
-        if event == constants.EventTypes.HEARTBEAT then
-            log.trace("Heartbeat event received")
+        if
+            event == constants.EventTypes.HEARTBEAT
+            or event == constants.EventTypes.LOG
+            or event == constants.EventTypes.LOG_HISTORY
+        then
+            log.trace("SSE event received: " .. tostring(event))
         else
             log.debug(
                 string.format(
-                    "Event: %s %s ",
+                    "Event: %s%s",
                     event,
-                    (data.type or data.state) and ": " .. (data.type or data.state) or ""
+                    (data.type or data.state) and (": " .. tostring(data.type or data.state)) or ""
                 )
             )
         end
@@ -60,7 +64,7 @@ M.SSEHandlers = {
             elseif state == constants.HubState.STOPPING then
                 hub:handle_hub_stopping()
             elseif state == constants.HubState.STOPPED then
-                hub:handle_hub_stopped("Hub stopped")
+                hub:handle_hub_stopped("Hub stopped", 0)
             elseif state == constants.HubState.RESTARTING then
                 hub:handle_hub_restarting()
             elseif state == constants.HubState.READY or state == constants.HubState.RESTARTED then
@@ -101,16 +105,11 @@ M.SSEHandlers = {
                 hub:refresh()
             end
         elseif event == constants.EventTypes.LOG then
-            -- Use message timestamp if valid ISO string, otherwise system time
-            local timestamp = vim.loop.now()
-            if data.timestamp then
-                -- Try to convert ISO string to unix timestamp
-                local success, ts = pcall(function()
-                    return vim.fn.strptime("%Y-%m-%dT%H:%M:%S", data.timestamp)
-                end)
-                if success then
-                    timestamp = ts
-                end
+            local timestamp = os.time()
+            if type(data.timestamp) == "string" then
+                timestamp = utils.iso_to_timestamp(data.timestamp) or timestamp
+            elseif type(data.timestamp) == "number" then
+                timestamp = data.timestamp > 1e11 and math.floor(data.timestamp / 1000) or data.timestamp
             end
             State:add_server_output({
                 type = data.type,
@@ -124,6 +123,24 @@ M.SSEHandlers = {
                 local error_obj = Error("SERVER", data.code or Error.Types.SERVER.CONNECTION, data.message, data.data)
                 State:add_error(error_obj)
             end
+        elseif event == constants.EventTypes.LOG_HISTORY then
+            local normalized = {}
+            for _, item in ipairs(type(data.entries) == "table" and data.entries or {}) do
+                local ts = os.time()
+                if type(item.timestamp) == "string" then
+                    ts = utils.iso_to_timestamp(item.timestamp) or ts
+                elseif type(item.timestamp) == "number" then
+                    ts = item.timestamp > 1e11 and math.floor(item.timestamp / 1000) or item.timestamp
+                end
+                table.insert(normalized, {
+                    type = item.type,
+                    message = item.message,
+                    code = item.code,
+                    timestamp = ts,
+                    data = item.data,
+                })
+            end
+            State:add_server_output_batch(normalized)
         end
     end,
 }
@@ -166,10 +183,10 @@ M.TypeHandlers = {
     },
     boolean = {
         validate = function(value)
-            return value == "true" or value == "false"
+            return type(value) == "boolean" or value == "true" or value == "false"
         end,
         convert = function(value)
-            return value == "true"
+            return value == true or value == "true"
         end,
         format = function()
             return "boolean"
@@ -177,6 +194,9 @@ M.TypeHandlers = {
     },
     object = {
         validate = function(value, schema)
+            if type(value) == "table" then
+                return true
+            end
             -- Parse JSON object string and validate each property
             -- FIXME: need to implement proper validation for objects
             local ok, obj = utils.json_decode(value)
@@ -238,10 +258,12 @@ M.TypeHandlers = {
             end
             -- If items has type, validate each item's type
             if schema.items and schema.items.type then
-                local item_validator = M.TypeHandlers[schema.items.type].validate
-                for _, item in ipairs(arr) do
-                    if not item_validator(item, schema.items) then
-                        return false
+                local item_handler = M.TypeHandlers[schema.items.type]
+                if item_handler and item_handler.validate then
+                    for _, item in ipairs(arr) do
+                        if not item_handler.validate(item, schema.items) then
+                            return false
+                        end
                     end
                 end
             end
@@ -264,7 +286,11 @@ M.TypeHandlers = {
                         )
                     )
                 elseif schema.items.type then
-                    return string.format("%s[]", M.TypeHandlers[schema.items.type].format(schema.items))
+                    local item_handler = M.TypeHandlers[schema.items.type]
+                    return string.format(
+                        "%s[]",
+                        item_handler and item_handler.format(schema.items) or tostring(schema.items.type)
+                    )
                 end
             end
             return "array"
@@ -332,17 +358,17 @@ M.ResponseHandlers = {
     --- @param context table Request context
     --- @return MCPError|nil error Structured error if any
     handle_http_error = function(response, context)
-        if response.status < 400 then
+        if not response or type(response.status) ~= "number" or response.status < 400 then
             return nil
         end
 
         local ok, parsed_error = utils.json_decode(response.body)
-        if ok and parsed_error.error then
+        if ok and type(parsed_error) == "table" and parsed_error.error then
             return Error(
                 "SERVER",
                 parsed_error.code or Error.Types.SERVER.API_ERROR,
                 parsed_error.error,
-                parsed_error.data or {}
+                type(parsed_error.data) == "table" and parsed_error.data or {}
             )
         end
 

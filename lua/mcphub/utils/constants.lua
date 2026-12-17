@@ -15,6 +15,7 @@ M.EventTypes = {
     HEARTBEAT = "heartbeat",
     HUB_STATE = "hub_state",
     LOG = "log",
+    LOG_HISTORY = "log_history",
     SUBSCRIPTION_EVENT = "subscription_event",
 }
 

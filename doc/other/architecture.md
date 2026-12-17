@@ -4,11 +4,11 @@ MCPHub.nvim uses an Express server to manage MCP servers and handle client reque
 
 1. When `setup()` is called:
 
-   - Checks for mcp-hub command installation
+   - Checks for `mcp-hub` command installation and `local-auth-v1` capability
    - Verifies version compatibility
    - Checks if server is already running (multi-instance support)
-   - If not running, starts mcp-hub with config file watching enabled
-   - Creates Express server at `http://localhost:[config.port]` or at `config.server_url`
+   - If not running, starts `mcp-hub` bound to `127.0.0.1` with config file watching enabled and paired `0600` local bearer credentials
+   - Connects to `http://127.0.0.1:[config.port]` (or `config.server_url` over HTTPS for a separately managed remote hub)
 
 2. After successful setup:
 
@@ -125,14 +125,14 @@ H->>H: Check Ready
 alt Not Ready
 H-->>C: Error: Not Ready
 end
-H->>S: POST /tools
+H->>S: POST /api/servers/tools
 S-->>H: Tool Result
 H-->>C: Return Result
 Note over C,S: Similar flow for resources
 
 C->>H: access_resource()
 H->>H: Check Ready
-H->>S: POST /resources
+H->>S: POST /api/servers/resources
 S-->>H: Resource Data
 H-->>C: Return Data
 ```

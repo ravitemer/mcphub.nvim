@@ -2,6 +2,7 @@
 doc/index.md
 doc/installation.md
 doc/configuration.md
+doc/workspace.md
 ```
 
 # MCP Servers
@@ -32,3 +33,4 @@ doc/extensions/lualine.md
 doc/other/api.md
 doc/other/architecture.md
 doc/other/troubleshooting.md
+```

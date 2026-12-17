@@ -15,12 +15,16 @@ function M.register()
         return
     end
     local prompts = hub:get_prompts()
-    local avante_slash_commands = avante_config.slash_commands or {}
-    -- remove existing mcp slash commands that start with mcp so that when user disables a server, those prompts are removed
-    for i, value in ipairs(avante_slash_commands) do
-        local id = value.name or ""
-        if id:sub(1, 3) == "mcp" then
-            avante_slash_commands[i] = nil
+    if type(avante_config.slash_commands) ~= "table" then
+        avante_config.slash_commands = {}
+    end
+    local avante_slash_commands = avante_config.slash_commands
+    -- Remove existing MCP slash commands in reverse order so the list remains dense (no nil holes)
+    for i = #avante_slash_commands, 1, -1 do
+        local value = avante_slash_commands[i]
+        local id = type(value) == "table" and value.name or ""
+        if type(value) == "table" and (value._mcphub or id:sub(1, 3) == "mcp") then
+            table.remove(avante_slash_commands, i)
         end
     end
     --add all prompts from MCP servers
@@ -51,9 +55,15 @@ function M.register()
 
         description = prompt_name .. " (" .. description .. ")"
         local slash_command = {
+            _mcphub = true,
             name = "mcp:" .. server_name .. ":" .. prompt_name,
             description = description,
             callback = function(sidebar, args, cb)
+                local finish = function()
+                    if type(cb) == "function" then
+                        cb()
+                    end
+                end
                 shared.collect_arguments(arguments, function(values)
                     local response, err = hub:get_prompt(server_name, prompt_name, values, {
                         caller = {
@@ -65,17 +75,19 @@ function M.register()
                         },
                         parse_response = true,
                     })
-                    if not response then
+                    if err or not response then
                         if err then
-                            vim.notify("Error in slash command: " .. err, vim.log.levels.ERROR)
+                            vim.notify("Error in slash command: " .. tostring(err), vim.log.levels.ERROR)
+                        else
                             vim.notify("Prompt cancelled", vim.log.levels.INFO)
                         end
+                        finish()
                         return
                     end
                     local messages = response.messages or {}
                     local text_messages = {}
                     for i, message in ipairs(messages) do
-                        local output = message.output
+                        local output = message.output or {}
                         if output.text and output.text ~= "" then
                             if i == #messages and message.role == "user" then
                                 sidebar:set_input_value(output.text)
@@ -96,10 +108,8 @@ function M.register()
                         ),
                         vim.log.levels.INFO
                     )
-                    if cb then
-                        cb()
-                    end
-                end)
+                    finish()
+                end, finish)
             end,
         }
         table.insert(avante_slash_commands, slash_command)

@@ -12,7 +12,7 @@ Add MCP capabilities to [CodeCompanion.nvim](https://github.com/olimorris/codeco
 - **Server Groups**: Access all tools from a specific server (e.g., `@neovim`, `@github`, `@tree_sitter`)
 - **Individual Tools**: Use specific tools with clear namespacing (e.g., `@neovim__read_file`, `@github__create_issue`)
 - **Custom Tool Groups**: Create your own tool combinations for specific workflows
-- **Resource Variables**: Utilize MCP resources as context variables using the `#` prefix (e.g., `#mcp:resource_name`)
+- **Resource Variables / Editor Context**: Utilize MCP resources using the `#` prefix (e.g., `#{mcp:neovim:Buffer}`, `#{mcp:github:issue_write_ui}`)
 - **Slash Commands**: Execute MCP prompts directly using `/mcp:prompt_name` slash commands
 - **Rich Media Support**: Supports 🖼 images and other media types as shown in the demo
 - **Real-time Updates**: Automatic updates in CodeCompanion when MCP servers change
@@ -129,12 +129,12 @@ Then use your custom groups:
 - Mix MCP tools with CodeCompanion's built-in tools (`cmd_runner`, `editor`, `files`, etc.)
 - Each MCP tool can be individually auto-approved for fine-grained control (see Auto-Approval section)
 
-### Resources as Variables
-If `make_vars = true`, MCP resources become available as variables prefixed with `#`:
+### Resources as Variables / Editor Context
+Keep `make_vars = true` to include MCP resources in chat. CodeCompanion v18 calls these variables, while v19 and v20+ expose them as editor context. MCPHub registers readable, collision-free identifiers in the form `#{mcp:<server>:<name>}` (appending `_2`, `_3`, etc. if duplicate names appear on the same server), with the full resource URI shown in the completion description.
 
 ```
-Fix diagnostics in the file #{mcp:neovim://diagnostics/buffer}
-Analyze the current buffer #{mcp:neovim:buffer}
+Fix diagnostics in the file #{mcp:neovim:Diagnostics_Current_File}
+Analyze the current buffer #{mcp:neovim:Buffer}
 ```
 
 *Example: Accessing LSP diagnostics*:
@@ -188,7 +188,7 @@ For fine-grained control, configure auto-approval per server or per tool in your
 You can also toggle auto-approval from the Hub UI:
 - Press `a` on a server line to toggle auto-approval for all tools on that server
 - Press `a` on an individual tool to toggle auto-approval for just that tool
-- Resources are always auto-approved (no configuration needed)
+- Model-initiated resource reads via `access_mcp_resource` follow the same `auto_approve` rules (while `#{mcp:...}` context items explicitly inserted by you in the prompt run on submission)
 
 ![Image](https://github.com/user-attachments/assets/131bfed2-c4e7-4e2e-ba90-c86e6ca257fd)
 
@@ -266,6 +266,7 @@ require("mcphub").setup({
 #### Auto-Approval Priority
 
 The system checks auto-approval in this order:
-1. **Function**: Custom `auto_approve` function (if provided)
-2. **Server-specific**: `autoApprove` field in server config
-3. **Default**: Show confirmation dialog
+1. **Function**: Custom `auto_approve` function (if provided) — its decision is authoritative over `servers.json` `autoApprove`
+2. **Global toggle / boolean**: `vim.g.mcphub_auto_approve` (toggled with `ga`) or boolean `auto_approve`
+3. **Server-specific**: `autoApprove` field in server config
+4. **Default**: Show confirmation dialog

@@ -24,7 +24,11 @@ function M.setup(opts)
     local tools = require("mcphub.extensions.codecompanion.tools")
     ---Add @mcp group with `use_mcp_tool` and `access_mcp_resource` tools
     local static_tools = tools.create_static_tools(opts)
-    cc_config.interactions.chat.tools = vim.tbl_deep_extend("force", cc_config.interactions.chat.tools, static_tools)
+    local chat_cfg = (cc_config.interactions and cc_config.interactions.chat)
+        or (cc_config.strategies and cc_config.strategies.chat)
+    if chat_cfg and type(chat_cfg.tools) == "table" then
+        chat_cfg.tools = vim.tbl_deep_extend("force", chat_cfg.tools, static_tools)
+    end
 
     ---Make each MCP server into groups and each tool from MCP server into function tools with proper namespacing
     tools.setup_dynamic_tools(opts)

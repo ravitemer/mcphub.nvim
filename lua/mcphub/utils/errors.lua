@@ -49,6 +49,7 @@ Error.Types = {
         TIMEOUT = "TIMEOUT",
         SERVER_START = "SERVER_START",
         SSL_ERROR = "SSL_ERROR",
+        INVALID_STATE = "INVALID_STATE",
     },
     RUNTIME = {
         INVALID_STATE = "INVALID_STATE",

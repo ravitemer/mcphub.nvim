@@ -22,18 +22,18 @@ function M.get_directory_info(path)
     -- Normalize path separators
     path = vim.fn.fnamemodify(path, ":p:h")
 
-    -- Check if the specified path is a git repo
-    -- Use -C flag to specify directory instead of cd command for better cross-platform support
-    local is_git = vim.fn
-        .system(string.format("git -C %s rev-parse --is-inside-work-tree 2>/dev/null", vim.fn.shellescape(path)))
-        :match("true")
+    -- Check if the specified path is a git repo using vim.system (cross-platform, no shell redirection)
+    local git_check = vim.system({ "git", "-C", path, "rev-parse", "--is-inside-work-tree" }, { text = true }):wait()
+    local is_git = git_check.code == 0 and (git_check.stdout or ""):match("true") ~= nil
     local files = {}
 
     if is_git then
         -- Use git ls-files for git-aware listing in the specified directory
-        local git_files = vim.fn.systemlist(
-            string.format("git -C %s ls-files --cached --others --exclude-standard", vim.fn.shellescape(path))
-        )
+        local ls_res = vim.system(
+            { "git", "-C", path, "ls-files", "--cached", "--others", "--exclude-standard" },
+            { text = true }
+        ):wait()
+        local git_files = ls_res.code == 0 and vim.split(ls_res.stdout or "", "\r?\n", { trimempty = true }) or {}
         for _, file in ipairs(git_files) do
             -- Build full path using cross-platform path joining
             local full_path = vim.fs.joinpath and vim.fs.joinpath(path, file) or (path .. "/" .. file)
@@ -178,9 +178,10 @@ end
 ---@param file_path string The path to the file to find
 ---@return BufferInfo|nil The buffer info if found, nil otherwise
 function M.find_buffer(file_path)
+    local target = vim.fs.normalize(vim.fn.fnamemodify(file_path, ":p"))
     local bufs = M.get_editor_info().buffers
     for _, buf in ipairs(bufs) do
-        if buf.filename == file_path then
+        if vim.fs.normalize(vim.fn.fnamemodify(buf.filename, ":p")) == target then
             return buf
         end
     end
@@ -194,10 +195,11 @@ function M.open_file_in_editor(file_path)
     local abs_path = vim.fn.fnamemodify(file_path, ":p")
 
     local function safe_edit(file)
-        local ok = pcall(vim.cmd.edit, vim.fn.fnameescape(file))
+        local escaped = vim.fn.fnameescape(file)
+        local ok = pcall(vim.cmd.edit, escaped)
         if not ok then
             vim.cmd.enew()
-            vim.cmd.file(file)
+            vim.cmd.file(escaped)
         end
     end
 

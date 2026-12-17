@@ -1,7 +1,7 @@
 local utils = require("mcphub.utils")
 
 local function get_buffer_lines(buf_info)
-    local cursor_line = buf_info.cursor_pos[1]
+    local cursor_line = buf_info.cursor_pos and buf_info.cursor_pos[1] or 1
     local ok, lines = pcall(vim.api.nvim_buf_get_lines, buf_info.bufnr, 0, -1, false)
     if not ok or not lines then
         return { "Failed to get buffer lines" }
@@ -10,8 +10,6 @@ local function get_buffer_lines(buf_info)
     local formatted = {}
     for i, line in ipairs(lines) do
         local prefix = i == cursor_line and ">" or " "
-        -- Escape any format strings in the line content
-        line = line:gsub("%%", "%%%%")
         table.insert(formatted, string.format("%s %4d │ %s", prefix, i, line))
     end
     return formatted
@@ -25,7 +23,6 @@ local function get_marks(buf_info)
             local ok, line = pcall(vim.api.nvim_buf_get_lines, buf_info.bufnr, mark.pos[2] - 1, mark.pos[2], false)
             local context = ok and line[1] or ""
             if context then
-                context = context:gsub("%%", "%%%%")
                 table.insert(
                     result,
                     string.format("%s: line %d, col %d: %s", mark.mark:sub(-1), mark.pos[2], mark.pos[3], context)
@@ -44,7 +41,6 @@ local function get_qf_entries(buf_info)
             local ok, line = pcall(vim.api.nvim_buf_get_lines, buf_info.bufnr, item.lnum - 1, item.lnum, false)
             local content = ok and line[1] or ""
             if content then
-                content = content:gsub("%%", "%%%%")
                 table.insert(result, string.format("%4d │ %s\n     └─ %s", item.lnum, content, item.text))
             end
         end
@@ -88,7 +84,7 @@ Cursor: line %d
             buf_info.filename,
             buf_info.bufnr,
             buf_info.line_count,
-            buf_info.cursor_pos[1],
+            buf_info.cursor_pos and buf_info.cursor_pos[1] or 1,
             sep,
             table.concat(lines, "\n"),
             #marks > 0 and string.format("\n\n%s\n# Marks\n%s", sep, table.concat(marks, "\n")) or "",

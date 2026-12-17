@@ -31,16 +31,16 @@ mcphub.add_tool("files", {
             path = {
                 type = "string",
                 description = "File path",
-                examples = ["src/main.lua"]
+                examples = { "src/main.lua" },
             },
             start = {
                 type = "number",
                 minimum = 1,
                 description = "Start line (1-based)",
-                default = 1
-            }
+                default = 1,
+            },
         },
-        required = ["path"]
+        required = { "path" },
     }
 })
 ```
@@ -69,7 +69,7 @@ mcphub.add_resource_template("git", {
 mcphub.add_tool("git", {
     handler = function(req, res)
         -- Check environment
-        if not vim.fn.executable("git") then
+        if vim.fn.executable("git") == 0 then
             return res:error("Git not installed", {
                 install = "https://git-scm.com"
             })

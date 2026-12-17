@@ -33,10 +33,10 @@ local file_tools = {
             if not p:exists() then
                 return res:error("File not found: " .. params.path)
             end
-            if params.start_line and params.end_line then
-                params.start_line = tonumber(params.start_line)
-                params.end_line = tonumber(params.end_line)
-                if not params.start_line or not params.end_line then
+            if params.start_line ~= nil or params.end_line ~= nil then
+                local start_line = params.start_line ~= nil and tonumber(params.start_line) or 1
+                local end_line = params.end_line ~= nil and tonumber(params.end_line) or -1
+                if not start_line or not end_line then
                     return res:error("`start_line` and `end_line` must be numbers")
                 end
                 local extracted = {}
@@ -44,12 +44,10 @@ local file_tools = {
 
                 for line in p:iter() do
                     current_line = current_line + 1
-                    if
-                        current_line >= params.start_line and (params.end_line == -1 or current_line <= params.end_line)
-                    then
+                    if current_line >= start_line and (end_line == -1 or current_line <= end_line) then
                         table.insert(extracted, string.format("%4d │ %s", current_line, line))
                     end
-                    if params.end_line ~= -1 and current_line > params.end_line then
+                    if end_line ~= -1 and current_line > end_line then
                         break
                     end
                 end
@@ -208,7 +206,7 @@ local file_tools = {
                     table.insert(errors, string.format("Path %d not found: %s", i, path))
                 else
                     local success, err = pcall(function()
-                        p:rm()
+                        p:rm({ recursive = true })
                     end)
 
                     if success then

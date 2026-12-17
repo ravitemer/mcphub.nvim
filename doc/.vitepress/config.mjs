@@ -44,26 +44,21 @@ export default withMermaid(
     themeConfig: {
       sponsors: {
         enabled: true,
-        cards: [
-          {
-            href: "https://vapi.ai",
-            image: "/mcphub.nvim/sponsors/vapi.png",
-            text: "Build Voice AI Agents with VAPI MCP Server",
-            alt: "Vapi"
-          },
-          {
-            href: "https://www.warp.dev/mcp-hub-nvim",
-            image: "/mcphub.nvim/sponsors/warp.png",
-            text: "Warp, the Intelligent Terminal. Run mcphub.nvim in Warp today",
-            alt: "Warp Terminal"
-          },
-          {
-            href: "https://dub.sh/composio-mcp",
-            image: "/mcphub.nvim/sponsors/composio-logo.png",
-            text: "Instantly Connect to  100+ Managed MCP Servers with Built-In Auth",
-            alt: "Composio"
-          },
-        ]
+        // Add active featured sponsor cards here; when empty, the CTA card below is shown.
+        // Example:
+        // {
+        //   href: "https://example.com",
+        //   image: "/mcphub.nvim/sponsors/example.png",
+        //   text: "Short tagline for the featured sponsor",
+        //   alt: "Example"
+        // }
+        cards: [],
+        cta: {
+          href: "https://github.com/sponsors/ravitemer",
+          title: "Sponsor MCPHub",
+          text: "Support ongoing development and feature your brand to Neovim & AI developers.",
+          buttonText: "Become a Sponsor",
+        },
       },
       logo: "https://github.com/user-attachments/assets/5cdf9d69-3de7-458b-a670-5153a97c544a",
       nav: [

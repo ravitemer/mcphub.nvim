@@ -206,7 +206,7 @@ mcphub.add_prompt("editor", {
             
             -- Add relevant resources
             :resource({
-                uri = "neovim://diagnostics/current",
+                uri = "neovim://diagnostics/buffer",
                 mimeType = "text/plain"
             })
             :text("Above are the current diagnostics.")

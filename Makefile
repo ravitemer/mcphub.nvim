@@ -2,7 +2,7 @@ all: format test docs
 
 format:
 	@echo Formatting...
-	@stylua tests/ lua/ -f ./stylua.toml
+	@stylua lua/ tests/ plugin/ scripts/ -f ./stylua.toml
 
 test: deps
 	@echo Testing...

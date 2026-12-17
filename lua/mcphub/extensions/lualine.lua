@@ -7,21 +7,26 @@
 -- See documentation for recommended usage: doc/extensions/lualine.md
 
 local M = require("lualine.component"):extend()
+local Text = require("mcphub.utils.text")
 local utils = require("lualine.utils.utils")
 local spinner_frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 local spinner_interval = 80 -- ms between frames
 local timer = nil
 local current_frame = 1
 
-local default_options = {
-    icon = "󰐻",
-    colored = true,
-    colors = {
-        connected = { fg = utils.extract_highlight_colors("DiagnosticInfo", "fg") },
-        connecting = { fg = utils.extract_highlight_colors("DiagnosticWarn", "fg") },
-        error = { fg = utils.extract_highlight_colors("DiagnosticError", "fg") },
-    },
-}
+local uv = vim.uv or vim.loop
+
+local function get_default_options()
+    return {
+        icon = Text.icons.tower,
+        colored = true,
+        colors = {
+            connected = { fg = utils.extract_highlight_colors("DiagnosticInfo", "fg") },
+            connecting = { fg = utils.extract_highlight_colors("DiagnosticWarn", "fg") },
+            error = { fg = utils.extract_highlight_colors("DiagnosticError", "fg") },
+        },
+    }
+end
 
 M.HubState = {
     STARTING = "starting",
@@ -33,16 +38,18 @@ M.HubState = {
     STOPPING = "stopping",
 }
 
-vim.g.mcphub_status = M.HubState.STARTING
+if vim.g.mcphub_status == nil then
+    vim.g.mcphub_status = M.HubState.STOPPED
+end
 -- Initialize the component
 function M:init(options)
     vim.notify_once(
-        "MCPHub lualine extension is deprecated. Use global variables instead for better lazy-loading. See :help mcphub-lualine",
+        "MCPHub lualine extension is deprecated. Use global variables instead for better lazy-loading. See :help mcphub.nvim-extensions-lualine-integration",
         vim.log.levels.WARN
     )
     M.super.init(self, options)
     self:create_autocommands()
-    self.options = vim.tbl_deep_extend("keep", self.options or {}, default_options)
+    self.options = vim.tbl_deep_extend("keep", self.options or {}, get_default_options())
     self.highlights = {
         error = self:create_hl(self.options.colors.error, "error"),
         connecting = self:create_hl(self.options.colors.connecting, "connecting"),
@@ -61,11 +68,15 @@ function M:create_autocommands()
         group = group,
         pattern = "MCPHubStateChange",
         callback = function(args)
-            self:manage_spinner()
             if args.data then
                 vim.g.mcphub_status = args.data.state
-                vim.g.mcphub_active_servers = args.data.active_servers
+                if args.data.active_servers ~= nil then
+                    vim.g.mcphub_active_servers = args.data.active_servers
+                elseif args.data.state == M.HubState.STOPPED or args.data.state == M.HubState.ERROR then
+                    vim.g.mcphub_active_servers = 0
+                end
             end
+            self:manage_spinner()
         end,
     })
 
@@ -121,7 +132,7 @@ end
 function M:manage_spinner()
     local should_show = vim.g.mcphub_executing and M.is_connected()
     if should_show and not timer then
-        timer = vim.loop.new_timer()
+        timer = uv.new_timer()
         if timer then
             timer:start(
                 0,
@@ -142,7 +153,7 @@ end
 
 -- Get appropriate status icon and highlight
 function M:get_status_display()
-    local tower = "󰐻"
+    local tower = Text.icons.tower
     return tower, M.is_connected() and "DiagnosticInfo" or M.is_connecting() and "DiagnosticWarn" or "DiagnosticError"
 end
 
@@ -150,7 +161,7 @@ end
 function M:update_status()
     -- Show either the spinner or the number of active servers
     local count_or_spinner = vim.g.mcphub_executing and spinner_frames[current_frame]
-        or tostring(vim.g.mcphub_active_servers or 0)
+        or tostring(vim.g.mcphub_active_servers or vim.g.mcphub_servers_count or 0)
 
     -- Set the group highlight appropriately.
     local highlight = M.is_connected() and self.highlights.connected

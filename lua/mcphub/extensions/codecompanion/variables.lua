@@ -1,5 +1,53 @@
 local M = {}
+local core = require("mcphub.extensions.codecompanion.core")
 local mcphub = require("mcphub")
+
+local function make_safe_segment(str)
+    if type(str) ~= "string" then
+        return ""
+    end
+    local safe = str:gsub("[^%w_%-]", "_"):gsub("_+", "_"):gsub("^_+", ""):gsub("_+$", "")
+    return safe
+end
+
+--- Build a readable, collision-free resource identifier: `mcp:<server>:<name>` (with `_2`, `_3`, ... on duplicates).
+---@param resource table
+---@param used_ids table<string, boolean>
+---@return string
+function M.build_resource_id(resource, used_ids)
+    local server_seg = make_safe_segment(resource.server_name)
+    if server_seg == "" then
+        server_seg = "server"
+    end
+    local name_seg = make_safe_segment(resource.name)
+    if name_seg == "" then
+        local tail = type(resource.uri) == "string" and (resource.uri:match("([^/]+)$") or resource.uri) or ""
+        name_seg = make_safe_segment(tail)
+    end
+    if name_seg == "" then
+        name_seg = "resource"
+    end
+    local base_id = string.format("mcp:%s:%s", server_seg, name_seg)
+    local var_id = base_id
+    local suffix = 2
+    while used_ids[var_id] do
+        var_id = string.format("%s_%d", base_id, suffix)
+        suffix = suffix + 1
+    end
+    used_ids[var_id] = true
+    return var_id
+end
+
+---@param config table
+---@return table|nil
+local function get_variables_table(config)
+    local interactions = config.interactions
+    local strategies = config.strategies
+    return (interactions and interactions.shared and interactions.shared.editor_context)
+        or (interactions and interactions.chat and interactions.chat.editor_context)
+        or (interactions and interactions.chat and interactions.chat.variables)
+        or (strategies and strategies.chat and strategies.chat.variables)
+end
 
 ---@param opts MCPHub.Extensions.CodeCompanionConfig
 function M.register(opts)
@@ -14,33 +62,44 @@ function M.register(opts)
         return
     end
 
-    local cc_variables = config.interactions.chat.variables
+    -- Support CodeCompanion v19/v20 editor_context, v18 interactions.chat.variables,
+    -- and legacy strategies.chat.variables (#275, #278, #280, #292).
+    local cc_variables = get_variables_table(config)
+    if type(cc_variables) ~= "table" then
+        return
+    end
 
     -- Remove existing MCP variables
     for key, value in pairs(cc_variables) do
-        local id = value.id or ""
-        if id:sub(1, 3) == "mcp" then
+        if
+            type(value) == "table" and (value._mcphub or (type(value.id) == "string" and value.id:sub(1, 3) == "mcp"))
+        then
             cc_variables[key] = nil
         end
     end
 
     local added_resources = {}
-    -- Add current resources as variables
+    local used_ids = {}
+    -- Add current resources as variables / editor context
     for _, resource in ipairs(resources) do
         local server_name = resource.server_name
         local uri = resource.uri
-        local resource_name = resource.name or uri
-        local description = resource.description or ""
-        description = description:gsub("\n", " ")
-        description = resource_name .. " (" .. description .. ")"
-        local var_id = "mcp:" .. uri
+        local description = (resource.description or ""):gsub("\n", " ")
+        if description ~= "" then
+            description = string.format("%s (%s)", description, uri)
+        else
+            description = uri
+        end
+        local var_id = M.build_resource_id(resource, used_ids)
         cc_variables[var_id] = {
+            _mcphub = true,
+            opts = { interactions = { "chat" } },
             id = "mcp" .. server_name .. uri,
             description = description,
             hide_in_help_window = true,
             callback = function(self)
                 -- Sync call - blocks UI (can't use async in variables yet)
-                local result = hub:access_resource(server_name, uri, {
+                local result, err = hub:access_resource(server_name, uri, {
                     caller = {
                         type = "codecompanion",
                         codecompanion = self,
@@ -51,16 +110,16 @@ function M.register(opts)
                     parse_response = true,
                 })
 
-                if not result then
-                    return string.format("Accessing resource failed: %s", uri)
+                if err or not result then
+                    return string.format("Accessing resource failed (%s): %s", uri, tostring(err or "no response"))
                 end
 
                 -- Handle images
                 if result.images and #result.images > 0 then
-                    local helpers = require("codecompanion.interactions.chat.helpers")
-                    for _, image in ipairs(result.images) do
-                        local id = string.format("mcp-%s", os.time())
-                        helpers.add_image(self.Chat, {
+                    local chat = self and (self.chat or self.Chat or self)
+                    for idx, image in ipairs(result.images) do
+                        local id = string.format("mcp-%s-%d", os.time(), idx)
+                        core.add_image_to_chat(chat, {
                             id = id,
                             base64 = image.data,
                             mimetype = image.mimeType,
@@ -68,7 +127,7 @@ function M.register(opts)
                     end
                 end
 
-                return result.text
+                return result.text or ""
             end,
         }
         table.insert(added_resources, var_id)
@@ -94,16 +153,25 @@ function M.setup(opts)
     )
 end
 
---- Update syntax highlighting for variables
+--- Update syntax highlighting for variables / editor context
 ---@param resources string[]
 function M.update_variable_syntax(resources)
     vim.schedule(function()
         for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-            if vim.api.nvim_buf_is_valid(bufnr) and vim.bo[bufnr].filetype == "codecompanion" then
+            if
+                vim.api.nvim_buf_is_valid(bufnr)
+                and (vim.bo[bufnr].filetype == "codecompanion" or vim.bo[bufnr].filetype == "codecompanion_chat_input")
+            then
+                local hl_group = (
+                    vim.bo[bufnr].filetype == "codecompanion_chat_input"
+                    or vim.fn.hlexists("CodeCompanionChatEditorContext") == 1
+                )
+                        and "CodeCompanionChatEditorContext"
+                    or "CodeCompanionChatVariable"
                 vim.api.nvim_buf_call(bufnr, function()
                     for _, resource in ipairs(resources) do
-                        vim.cmd.syntax('match CodeCompanionChatVariable "#{' .. resource .. '}"')
-                        vim.cmd.syntax('match CodeCompanionChatVariable "#{' .. resource .. '}{[^}]*}"')
+                        vim.cmd.syntax("match " .. hl_group .. ' "#{' .. resource .. '}"')
+                        vim.cmd.syntax("match " .. hl_group .. ' "#{' .. resource .. '}{[^}]*}"')
                     end
                 end)
             end

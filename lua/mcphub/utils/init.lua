@@ -30,7 +30,11 @@ function M.gen_dump_path()
         return string.format("%x", v)
     end)
     if P.path.sep == "\\" then
-        path = string.format("%s\\AppData\\Local\\Temp\\plenary_curl_%s.headers", os.getenv("USERPROFILE"), id)
+        local win_temp = os.getenv("TEMP")
+            or os.getenv("TMP")
+            or (os.getenv("USERPROFILE") and (os.getenv("USERPROFILE") .. "\\AppData\\Local\\Temp"))
+            or "."
+        path = string.format("%s\\plenary_curl_%s.headers", win_temp, id)
     else
         local temp_dir = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
         path = temp_dir .. "/plenary_curl_" .. id .. ".headers"
@@ -131,47 +135,6 @@ function M.fire(name, data)
     end)
 end
 
---- Sort table keys recursively while preserving arrays
----@param tbl table The table to sort
----@return table sorted_tbl The sorted table
-local function sort_keys_recursive(tbl)
-    if type(tbl) ~= "table" then
-        return tbl
-    end
-
-    -- Check if table is an array
-    local is_array = true
-    local max_index = 0
-    for k, _ in pairs(tbl) do
-        if type(k) ~= "number" then
-            is_array = false
-            break
-        end
-        max_index = math.max(max_index, k)
-    end
-    if is_array and max_index == #tbl then
-        -- Process array values but preserve order
-        local result = {}
-        for i, v in ipairs(tbl) do
-            result[i] = sort_keys_recursive(v)
-        end
-        return result
-    end
-
-    -- Sort object keys alphabetically (case-insensitive)
-    local sorted = {}
-    local keys = {}
-
-    for k in pairs(tbl) do
-        table.insert(keys, k)
-    end
-    table.sort(keys)
-    for _, k in ipairs(keys) do
-        sorted[k] = sort_keys_recursive(tbl[k])
-    end
-    return sorted
-end
-
 local _is_jq_available
 local function is_jq_available()
     if _is_jq_available ~= nil then
@@ -191,8 +154,9 @@ function M.pretty_json(str, opts)
     if opts.use_jq and is_jq_available() then
         local jq_cmd = { "jq" }
         if opts.sort_keys ~= false then
-            vim.list_extend(jq_cmd, { "--sort-keys", "." })
+            table.insert(jq_cmd, "--sort-keys")
         end
+        table.insert(jq_cmd, ".")
         local formatted = vim.fn.system(jq_cmd, str)
         if vim.v.shell_error ~= 0 or not formatted or formatted == "" then
             return M.format_json_string(str, opts.unescape_slashes)
@@ -202,15 +166,8 @@ function M.pretty_json(str, opts)
         end
         return formatted
     else
-        -- Fallback to custom implementation
-        local ok, parsed = M.json_decode(str)
-        if not ok then
-            vim.notify("Failed to parse JSON string", vim.log.levels.INFO)
-            return M.format_json_string(str, opts.unescape_slashes)
-        end
-        local sorted = opts.sort_keys ~= false and sort_keys_recursive(parsed) or parsed
-        local encoded = vim.json.encode(sorted)
-        return M.format_json_string(encoded, opts.unescape_slashes)
+        -- Format directly without lossy decode/re-encode (which turns empty {} into [] and alters number literals)
+        return M.format_json_string(str, opts.unescape_slashes)
     end
 end
 
@@ -219,7 +176,7 @@ end
 ---@return string Formatted JSON string
 function M.format_json_string(str, unescape_slashes)
     local level = 0
-    local result = ""
+    local result = {}
     local in_quotes = false
     local escape_next = false
     local indent = "  "
@@ -233,43 +190,54 @@ function M.format_json_string(str, unescape_slashes)
         str = str:gsub("\\/", "/")
     end
 
-    for i = 1, #str do
+    local i = 1
+    local len = #str
+    while i <= len do
         local char = str:sub(i, i)
 
         -- Handle escape sequences properly
         if escape_next then
             escape_next = false
-            result = result .. char
+            table.insert(result, char)
         elseif char == "\\" then
             escape_next = true
-            result = result .. char
+            table.insert(result, char)
         elseif char == '"' then
             in_quotes = not in_quotes
-            result = result .. char
+            table.insert(result, char)
         elseif not in_quotes then
             if char == "{" or char == "[" then
-                level = level + 1
-                result = result .. char .. "\n" .. string.rep(indent, level)
+                local closing = char == "{" and "}" or "]"
+                local j = i + 1
+                while j <= len and str:sub(j, j):match("%s") do
+                    j = j + 1
+                end
+                if j <= len and str:sub(j, j) == closing then
+                    table.insert(result, char .. closing)
+                    i = j
+                else
+                    level = level + 1
+                    table.insert(result, char .. "\n" .. string.rep(indent, level))
+                end
             elseif char == "}" or char == "]" then
-                level = level - 1
-                result = result .. "\n" .. string.rep(indent, level) .. char
+                level = math.max(0, level - 1)
+                table.insert(result, "\n" .. string.rep(indent, level) .. char)
             elseif char == "," then
-                result = result .. char .. "\n" .. string.rep(indent, level)
+                table.insert(result, char .. "\n" .. string.rep(indent, level))
             elseif char == ":" then
-                -- Add space after colons for readability
-                result = result .. ": "
-            elseif char == " " or char == "\n" or char == "\t" then
-            -- Skip whitespace in non-quoted sections
-            -- (vim.json.encode already adds its own whitespace)
+                table.insert(result, ": ")
+            elseif char == " " or char == "\n" or char == "\r" or char == "\t" then
+                -- Skip whitespace in non-quoted sections
             else
-                result = result .. char
+                table.insert(result, char)
             end
         else
             -- In quotes, preserve all characters
-            result = result .. char
+            table.insert(result, char)
         end
+        i = i + 1
     end
-    return result
+    return table.concat(result)
 end
 
 function M.is_windows()
@@ -277,10 +245,11 @@ function M.is_windows()
 end
 
 ---@param config MCPHub.Config
----@return { cmd: string, cmdArgs: string[] }
+---@return { cmd: string, cmdArgs: string[], install_mode: string }
 function M.get_default_cmds(config)
     local cmd, cmdArgs
     local bin_name = nil
+    local mode = config.use_bundled_binary and "bundled" or "global"
     if config.use_bundled_binary then
         bin_name = M.get_bundled_mcp_path()
     else
@@ -295,6 +264,7 @@ function M.get_default_cmds(config)
         if M.is_windows() then
             cmd = "cmd.exe"
             cmdArgs = {
+                "/D",
                 "/C",
                 bin_name,
             }
@@ -303,24 +273,24 @@ function M.get_default_cmds(config)
             cmdArgs = {}
         end
     else
+        mode = "custom"
         cmd = config.cmd or bin_name
         cmdArgs = config.cmdArgs or {}
     end
     return {
         cmd = cmd,
         cmdArgs = cmdArgs,
+        install_mode = mode,
     }
 end
 
 --- Get path to bundled mcp-hub executable when build = "bundled_build.lua"
 ---@return string Path to mcp-hub executable in bundled directory
 function M.get_bundled_mcp_path()
-    local plugin_root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h:h")
-    local base_path = plugin_root .. "/bundled/mcp-hub/node_modules/.bin/mcp-hub"
-    if M.is_windows() then
-        return base_path .. ".cmd"
-    end
-    return base_path
+    local plugin_root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h:h")
+    local bundle = require("mcphub.utils.bundle")
+    local dir = bundle.current(plugin_root)
+    return dir and bundle.binary(dir) or (plugin_root .. "/bundled/invalid-selection")
 end
 
 function M.safe_get(tbl, path)
@@ -381,7 +351,26 @@ end
 ---@param mode string
 ---@return boolean
 local function is_visual_mode(mode)
-    return mode == "v" or mode == "V" or mode == "^V"
+    return mode == "v" or mode == "V" or mode == "\22"
+end
+
+---@param bufnr integer
+---@return string[], integer, integer, integer, integer
+function M.get_visual_selection(bufnr)
+    local s_pos = vim.fn.getpos("'<")
+    local e_pos = vim.fn.getpos("'>")
+    local s_line, s_col = s_pos[2], math.max(0, s_pos[3] - 1)
+    local e_line, e_col = e_pos[2], math.max(0, e_pos[3] - 1)
+    if s_line <= 0 or e_line <= 0 then
+        local all_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        return all_lines, 1, 0, math.max(1, #all_lines), 0
+    end
+    if s_line > e_line or (s_line == e_line and s_col > e_col) then
+        s_line, e_line = e_line, s_line
+        s_col, e_col = e_col, s_col
+    end
+    local selected = vim.api.nvim_buf_get_lines(bufnr, s_line - 1, e_line, false)
+    return selected, s_line, s_col, e_line, e_col
 end
 
 ---Get the context of the current buffer.
@@ -431,7 +420,7 @@ function M.get_buf_info(bufnr, args)
     local is_normal = true
 
     local function try_get_visual_selection()
-        local ok, result = pcall(function()
+        local ok, sel_lines, s_line, s_col, e_line, e_col = pcall(function()
             if args and args.range and args.range > 0 then
                 is_visual = true
                 is_normal = false
@@ -447,12 +436,12 @@ function M.get_buf_info(bufnr, args)
 
         if not ok then
             -- Fallback to current cursor position on error
-            vim.notify("Failed to get visual selection: " .. tostring(result), vim.log.levels.WARN)
+            vim.notify("Failed to get visual selection: " .. tostring(sel_lines), vim.log.levels.WARN)
             is_visual = false
             is_normal = true
             return lines, start_line, start_col, end_line, end_col
         end
-        return result
+        return sel_lines, s_line, s_col, e_line, e_col
     end
 
     lines, start_line, start_col, end_line, end_col = try_get_visual_selection()
@@ -547,20 +536,17 @@ function M.open_server_editor(opts)
         end
         local result = M.parse_config_from_json(content)
         if result.ok then
-            if opts.old_server_name and opts.old_server_name ~= "" then
-                if result.name ~= opts.old_server_name then
-                    if opts.is_native then
-                        if opts.on_error then
-                            opts.on_error("Server name cannot be changed for native servers")
-                        else
-                            vim.notify("Server name cannot be changed for native servers", vim.log.levels.ERROR)
-                        end
-                        return
+            local renamed = false
+            if opts.old_server_name and opts.old_server_name ~= "" and result.name ~= opts.old_server_name then
+                if opts.is_native then
+                    if opts.on_error then
+                        opts.on_error("Server name cannot be changed for native servers")
+                    else
+                        vim.notify("Server name cannot be changed for native servers", vim.log.levels.ERROR)
                     end
-                    -- If an old server name is provided, remove the old config
-                    State.hub_instance:remove_server_config(opts.old_server_name)
-                    vim.notify("Server " .. opts.old_server_name .. " removed", vim.log.levels.INFO)
+                    return
                 end
+                renamed = true
             end
 
             local function save(config_source)
@@ -570,7 +556,15 @@ function M.open_server_editor(opts)
                     { merge = false, config_source = config_source }
                 )
                 if success then
-                    vim.notify("Server " .. result.name .. " added successfully", vim.log.levels.INFO)
+                    if renamed then
+                        State.hub_instance:remove_server_config(opts.old_server_name)
+                        vim.notify(
+                            "Server " .. opts.old_server_name .. " renamed to " .. result.name,
+                            vim.log.levels.INFO
+                        )
+                    else
+                        vim.notify("Server " .. result.name .. " added successfully", vim.log.levels.INFO)
+                    end
                     if opts.on_success then
                         opts.on_success(result.name, result.config)
                     end
@@ -702,24 +696,34 @@ function M.confirm_and_delete_server(server_name, on_delete)
     end, function() end)
 end
 
---- Convert ISO 8601 timestamp to relative time format (e.g., "23s", "1d", "1hr", "2m")
+--- Compute local timezone offset from UTC (in seconds) at a given timestamp.
+---@param ts number Unix timestamp
+---@return number offset_seconds Local time minus UTC in seconds
+local function local_utc_offset(ts)
+    local utc = os.date("!*t", ts) --[[@as osdate]]
+    local loc = os.date("*t", ts) --[[@as osdate]]
+    utc.isdst = false
+    loc.isdst = false
+    return os.difftime(os.time(loc), os.time(utc))
+end
+
+--- Parse an ISO 8601 timestamp string (UTC Z, explicit ±HH:MM offset, or naive local) to Unix seconds.
 ---@param iso_string string ISO 8601 timestamp string
----@return string Relative time string
-function M.iso_to_relative_time(iso_string)
-    if not iso_string or iso_string == "" then
-        return "unknown"
+---@return number|nil Unix timestamp in seconds, or nil if invalid
+function M.iso_to_timestamp(iso_string)
+    if type(iso_string) ~= "string" or iso_string == "" then
+        return nil
     end
 
-    -- Parse ISO string to Unix timestamp
-    local pattern = "(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)"
-    local year, month, day, hour, min, sec = iso_string:match(pattern)
-
+    -- Parse ISO string to components plus optional fractional seconds and timezone suffix
+    local pattern = "(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)(.*)"
+    local year, month, day, hour, min, sec, rest = iso_string:match(pattern)
     if not year then
-        return "invalid"
+        return nil
     end
 
-    -- Convert to Unix timestamp
-    local timestamp = os.time({
+    -- Interpret components in local time first, then adjust for ISO timezone (Z or ±HH:MM)
+    local ok, local_ts = pcall(os.time, {
         year = tonumber(year),
         month = tonumber(month),
         day = tonumber(day),
@@ -727,10 +731,41 @@ function M.iso_to_relative_time(iso_string)
         min = tonumber(min),
         sec = tonumber(sec),
     })
+    if not ok or not local_ts then
+        return nil
+    end
+
+    local tz = rest and vim.trim((rest:gsub("^%.%d+", ""))) or ""
+    if tz == "Z" or tz == "z" then
+        return local_ts + local_utc_offset(local_ts)
+    elseif tz ~= "" then
+        local sign, tz_h, tz_m = tz:match("^([+-])(%d%d):?(%d%d)$")
+        if sign then
+            local offset_sec = (tonumber(tz_h) * 3600 + tonumber(tz_m) * 60) * (sign == "-" and -1 or 1)
+            return local_ts + local_utc_offset(local_ts) - offset_sec
+        end
+    end
+
+    return local_ts
+end
+
+--- Convert ISO 8601 timestamp to relative time format (e.g., "23s", "1d", "1hr", "2m")
+---@param iso_string string ISO 8601 timestamp string
+---@param now? number Optional current Unix timestamp (defaults to os.time())
+---@return string Relative time string
+function M.iso_to_relative_time(iso_string, now)
+    if not iso_string or iso_string == "" then
+        return "unknown"
+    end
+
+    local timestamp = M.iso_to_timestamp(iso_string)
+    if not timestamp then
+        return "invalid"
+    end
 
     -- Get current time
-    local now = os.time()
-    local diff = now - timestamp
+    local current = now or os.time()
+    local diff = current - timestamp
 
     -- Handle future dates
     if diff < 0 then

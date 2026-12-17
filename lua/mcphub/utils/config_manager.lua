@@ -28,13 +28,29 @@ local function find_server_by_name(server_name, from_non_native)
     return nil
 end
 
+--- Check whether file_path is the SHA-256 pinned, reviewed project config file.
+--- @param file_path string|nil
+--- @return boolean
+function M.is_pinned_project_file(file_path)
+    local hub = State.current_hub
+    return hub ~= nil and hub.workspace_digest ~= nil and file_path ~= nil and file_path == hub.config_files[2]
+end
+
 --- Read and parse a config file
 --- @param file_path string Path to the config file
 --- @return table|nil config Parsed config or nil on error
 --- @return string|nil error Error message if parsing failed
 local function read_config_file(file_path)
+    if State.config.server_url then
+        return nil, "Configuration is managed on the remote host."
+    end
+    local hub = State.current_hub
+    local pinned = M.is_pinned_project_file(file_path)
     -- Check if file exists, create with default content if not
     local file = io.open(file_path, "r")
+    if not file and pinned then
+        return nil, "Reviewed workspace configuration is missing"
+    end
     if not file then
         -- Ensure parent directory exists
         local dir_path = vim.fn.fnamemodify(file_path, ":h")
@@ -63,6 +79,9 @@ local function read_config_file(file_path)
     local content = file:read("*a")
     file:close()
 
+    if pinned and vim.fn.sha256(content) ~= hub.workspace_digest then
+        return nil, "Workspace configuration changed. Review it again before loading."
+    end
     local success, json = utils.json_decode(content, { use_custom_parser = true })
     if not success then
         local error_msg = [[Invalid JSON in config file: ]]
@@ -148,12 +167,39 @@ end
 --- @return boolean success True if write succeeded
 --- @return string|nil error Error message if write failed
 local function write_config_file(config, file_path, original_servers_key)
+    if M.is_pinned_project_file(file_path) then
+        local name = vim.fn.fnamemodify(file_path, ":t")
+        return false,
+            string.format(
+                "Reviewed project file (%s) is read-only to prevent unreviewed changes. Edit it directly and approve the updated file when prompted.",
+                name
+            )
+    end
     local output_config = vim.deepcopy(config)
 
     -- Convert back to original format if needed
     if original_servers_key == "servers" and output_config.mcpServers then
         output_config.servers = output_config.mcpServers
         output_config.mcpServers = nil
+    end
+
+    -- Preserve empty JSON objects ({}) instead of letting vim.json.encode turn them into []
+    for _, key in ipairs({ "mcpServers", "servers", "nativeMCPServers" }) do
+        if type(output_config[key]) == "table" then
+            if next(output_config[key]) == nil then
+                output_config[key] = vim.empty_dict()
+            elseif key == "mcpServers" or key == "servers" then
+                for _, srv in pairs(output_config[key]) do
+                    if type(srv) == "table" then
+                        for _, obj_field in ipairs({ "env", "headers", "dev", "custom_instructions" }) do
+                            if type(srv[obj_field]) == "table" and next(srv[obj_field]) == nil then
+                                srv[obj_field] = vim.empty_dict()
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
 
     local utils = require("mcphub.utils")
@@ -242,6 +288,9 @@ end
 --- @param server string|table Server name or server object
 --- @return string|nil Config source path or nil if not found
 function M.get_config_source(server)
+    if State.config.server_url then
+        return nil
+    end
     local server_obj
 
     if type(server) == "string" then
@@ -263,6 +312,9 @@ end
 --- @param from_non_native? boolean Whether to get from non-native servers
 --- @return table|nil Server config or nil if not found
 function M.get_server_config(server, from_non_native)
+    if State.config.server_url then
+        return nil
+    end
     local server_name, config_source, is_native
 
     if type(server) == "string" then
@@ -310,6 +362,10 @@ end
 --- @param options? { merge : boolean?, config_source: string?} Options
 --- @return boolean success Whether the update was successful
 function M.update_server_config(server, config, options)
+    if State.config.server_url then
+        vim.notify("Edit configuration on the remote hub host.", vim.log.levels.WARN)
+        return false
+    end
     options = options or {}
     local merge = options.merge ~= false -- default to true
 
@@ -366,15 +422,23 @@ function M.update_server_config(server, config, options)
     -- Write back to file preserving original format
     local write_success, write_error = write_config_file(file_config, config_source, original_servers_key)
     if not write_success then
-        log.error("ConfigManager: " .. write_error)
+        if M.is_pinned_project_file(config_source) then
+            log.warn("ConfigManager: " .. write_error)
+            vim.notify(write_error, vim.log.levels.WARN, { title = "MCPHub" })
+        else
+            log.error("ConfigManager: " .. write_error)
+        end
         return false
     end
 
     -- Update cache
     State.config_files_cache = State.config_files_cache or {}
     State.config_files_cache[config_source] = {
-        mcpServers = file_config.mcpServers or {},
-        nativeMCPServers = file_config.nativeMCPServers or {},
+        mcpServers = (file_config.mcpServers and next(file_config.mcpServers) ~= nil) and file_config.mcpServers
+            or vim.empty_dict(),
+        nativeMCPServers = (file_config.nativeMCPServers and next(file_config.nativeMCPServers) ~= nil)
+                and file_config.nativeMCPServers
+            or vim.empty_dict(),
     }
     State:notify_subscribers({
         config_files_cache = true,
@@ -390,6 +454,10 @@ end
 --- @return boolean success Whether all files were refreshed successfully
 --- @return string|nil error Error message if any file failed to refresh
 function M.refresh_config(paths)
+    if State.config.server_url then
+        State.config_files_cache = {}
+        return true
+    end
     if not paths and (not State.current_hub or not State.current_hub.config_files) then
         log.debug("ConfigManager: No current hub context for refresh")
         return false, "No current hub context for refresh"

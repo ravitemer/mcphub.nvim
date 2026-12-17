@@ -2,6 +2,41 @@ local M = {}
 local async = require("plenary.async")
 local shared = require("mcphub.extensions.shared")
 
+--- CodeCompanion v20+ expects chat:add_tool_output(tool, { content = ... }).
+---@return boolean
+local function uses_table_tool_output()
+    local ok, codecompanion = pcall(require, "codecompanion")
+    if not ok or type(codecompanion) ~= "table" then
+        return false
+    end
+    local version = type(codecompanion.version) == "function" and codecompanion.version() or nil
+    local major = type(version) == "string" and tonumber(version:match("^v?(%d+)")) or nil
+    return major ~= nil and major >= 20
+end
+
+--- Version-safe image attachment helper across CodeCompanion v18, v19, and v20+.
+---@param chat any
+---@param image table
+---@param opts? table
+function M.add_image_to_chat(chat, image, opts)
+    if not chat then
+        return
+    end
+    if type(chat.add_image_message) == "function" then
+        chat:add_image_message(image, opts)
+        return
+    end
+    local ok, helpers = pcall(require, "codecompanion.interactions.chat.helpers")
+    if ok and type(helpers) == "table" and type(helpers.add_image) == "function" then
+        helpers.add_image(chat, image, opts)
+        return
+    end
+    local legacy_ok, legacy_helpers = pcall(require, "codecompanion.strategies.chat.helpers")
+    if legacy_ok and type(legacy_helpers) == "table" and type(legacy_helpers.add_image) == "function" then
+        legacy_helpers.add_image(chat, image, opts)
+    end
+end
+
 --- Core MCP tool execution logic
 ---@param params MCPHub.ToolCallArgs | MCPHub.ResourceAccessArgs
 ---@param agent CodeCompanion.Agent The Editor tool
@@ -10,77 +45,89 @@ local shared = require("mcphub.extensions.shared")
 ---@return nil|{ status: "success"|"error", data: string }
 function M.execute_mcp_tool(params, agent, output_handler, context)
     context = context or {}
+    local safe_output = type(output_handler) == "function" and output_handler or function() end
     ---@diagnostic disable-next-line: missing-parameter
     async.run(function()
-        -- Reuse existing validation logic
-        local parsed_params = shared.parse_params(params, context.action)
-        if #parsed_params.errors > 0 then
-            return output_handler({
-                status = "error",
-                data = table.concat(parsed_params.errors, "\n"),
-            })
-        end
+        local run_ok, run_err = pcall(function()
+            -- Reuse existing validation logic
+            local parsed_params = shared.parse_params(params, context.action)
+            if #parsed_params.errors > 0 then
+                return safe_output({
+                    status = "error",
+                    data = table.concat(parsed_params.errors, "\n"),
+                })
+            end
 
-        local result = shared.handle_auto_approval_decision(parsed_params)
+            local result = shared.handle_auto_approval_decision(parsed_params)
 
-        if result.error then
-            return output_handler({
-                status = "error",
-                data = result.error,
-            })
-        end
+            if result.error then
+                return safe_output({
+                    status = "error",
+                    data = result.error,
+                })
+            end
 
-        local hub = require("mcphub").get_hub_instance()
-        if not hub then
-            return output_handler({
-                status = "error",
-                data = "MCP Hub is not ready yet",
-            })
-        end
+            local hub = require("mcphub").get_hub_instance()
+            if not hub then
+                return safe_output({
+                    status = "error",
+                    data = "MCP Hub is not ready yet",
+                })
+            end
 
-        -- Call appropriate hub method
-        if parsed_params.action == "access_mcp_resource" then
-            hub:access_resource(parsed_params.server_name, parsed_params.uri, {
-                caller = {
-                    type = "codecompanion",
-                    codecompanion = agent,
-                    auto_approve = result.approve,
-                },
-                parse_response = true,
-                callback = function(res, err)
-                    if err or not res then
-                        output_handler({
-                            status = "error",
-                            data = err and tostring(err)
-                                or "No response from accessing the resource " .. parsed_params.uri,
-                        })
-                    elseif res then
-                        output_handler({ status = "success", data = res })
-                    end
-                end,
-            })
-        elseif parsed_params.action == "use_mcp_tool" then
-            hub:call_tool(parsed_params.server_name, parsed_params.tool_name, parsed_params.arguments, {
-                caller = {
-                    type = "codecompanion",
-                    codecompanion = agent,
-                    auto_approve = result.approve,
-                },
-                parse_response = true,
-                callback = function(res, err)
-                    if err or not res then
-                        output_handler({ status = "error", data = tostring(err) or "No response from tool call" })
-                    elseif res.error then
-                        output_handler({ status = "error", data = res.error })
-                    else
-                        output_handler({ status = "success", data = res })
-                    end
-                end,
-            })
-        else
-            return output_handler({
+            -- Call appropriate hub method
+            if parsed_params.action == "access_mcp_resource" then
+                hub:access_resource(parsed_params.server_name, parsed_params.uri, {
+                    caller = {
+                        type = "codecompanion",
+                        codecompanion = agent,
+                        auto_approve = result.approve,
+                    },
+                    parse_response = true,
+                    callback = function(res, err)
+                        if err or not res then
+                            safe_output({
+                                status = "error",
+                                data = err and tostring(err)
+                                    or ("No response from accessing the resource " .. parsed_params.uri),
+                            })
+                        else
+                            safe_output({ status = "success", data = res })
+                        end
+                    end,
+                })
+            elseif parsed_params.action == "use_mcp_tool" then
+                hub:call_tool(parsed_params.server_name, parsed_params.tool_name, parsed_params.arguments, {
+                    caller = {
+                        type = "codecompanion",
+                        codecompanion = agent,
+                        auto_approve = result.approve,
+                    },
+                    parse_response = true,
+                    callback = function(res, err)
+                        if err or not res then
+                            safe_output({
+                                status = "error",
+                                data = err and tostring(err) or "No response from tool call",
+                            })
+                        elseif res.error then
+                            safe_output({ status = "error", data = res.error })
+                        else
+                            safe_output({ status = "success", data = res })
+                        end
+                    end,
+                })
+            else
+                return safe_output({
+                    status = "error",
+                    data = "Invalid action type: " .. parsed_params.action,
+                })
+            end
+        end)
+        if not run_ok then
+            safe_output({
                 status = "error",
-                data = "Invalid action type: " .. parsed_params.action,
+                data = tostring(run_err),
             })
         end
     end)
@@ -108,20 +155,28 @@ local function add_tool_output(
     images
 )
     local config = require("codecompanion.config")
-    local helpers = require("codecompanion.interactions.chat.helpers")
     local show_result_in_chat = opts.show_result_in_chat == true
     local text = llm_msg
     local formatted_name = opts.format_tool and opts.format_tool(display_name, tool) or display_name
 
     if has_function_calling then
-        chat:add_tool_output(
-            tool,
-            text,
-            (user_msg or show_result_in_chat or is_error) and (user_msg or text)
-                or string.format("**`%s` Tool**: Successfully finished", formatted_name)
-        )
+        local display = (user_msg or show_result_in_chat or is_error) and (user_msg or text)
+            or string.format("**`%s` Tool**: Successfully finished", formatted_name)
+        if uses_table_tool_output() then
+            chat:add_tool_output(tool, { content = text })
+            if show_result_in_chat or is_error or #images > 0 then
+                chat:add_buf_message({
+                    role = config.constants.LLM_ROLE,
+                    content = display,
+                }, {
+                    type = chat.MESSAGE_TYPES and chat.MESSAGE_TYPES.TOOL_MESSAGE or nil,
+                })
+            end
+        else
+            chat:add_tool_output(tool, text, display)
+        end
         for _, image in ipairs(images) do
-            helpers.add_image(chat, image)
+            M.add_image_to_chat(chat, image)
         end
     else
         if show_result_in_chat or is_error then
@@ -152,13 +207,23 @@ function M.create_output_handlers(display_name, has_function_calling, opts)
         ---@param agent CodeCompanion.Agent
         ---@param stderr table The error output from the command
         error = function(self, agent, cmd, stderr)
-            ---@diagnostic disable-next-line: cast-local-type
-            stderr = has_function_calling and (stderr[#stderr] or "") or cmd[#cmd]
+            -- v19 passes (tool, output, { tools, cmd }) instead of four arguments.
+            if stderr == nil and type(cmd) == "table" and cmd.tools then
+                agent, stderr = cmd.tools, agent or {}
+            end
+            local err_val = has_function_calling and (type(stderr) == "table" and stderr[#stderr] or stderr)
+                or (type(cmd) == "table" and cmd[#cmd] or cmd)
             ---@diagnostic disable-next-line: cast-local-type
             agent = has_function_calling and agent or self
-            if type(stderr) == "table" then
-                ---@diagnostic disable-next-line: cast-local-type
-                stderr = vim.inspect(stderr)
+            if not agent or not agent.chat then
+                return
+            end
+            if err_val == nil then
+                err_val = ""
+            elseif type(err_val) == "table" then
+                err_val = vim.inspect(err_val)
+            else
+                err_val = tostring(err_val)
             end
             local formatted_name = opts.format_tool and opts.format_tool(display_name, self) or display_name
             local err_msg = string.format(
@@ -169,7 +234,7 @@ function M.create_output_handlers(display_name, has_function_calling, opts)
 ````
 ]],
                 formatted_name,
-                stderr
+                err_val
             )
             add_tool_output(display_name, self, agent.chat, err_msg, true, has_function_calling, opts, nil, {})
         end,
@@ -179,11 +244,20 @@ function M.create_output_handlers(display_name, has_function_calling, opts)
         ---@param cmd table The command that was executed
         ---@param stdout table The output from the command
         success = function(self, agent, cmd, stdout)
+            -- v19 passes (tool, output, { tools, cmd }) instead of four arguments.
+            if stdout == nil and type(cmd) == "table" and cmd.tools then
+                agent, stdout = cmd.tools, agent or {}
+            end
             local image_cache = require("mcphub.utils.image_cache")
-            ---@type MCPResponseOutput
-            local result = has_function_calling and stdout[#stdout] or cmd[#cmd]
+            ---@type MCPResponseOutput|nil
+            local result = has_function_calling and (type(stdout) == "table" and stdout[#stdout] or nil)
+                or (type(cmd) == "table" and cmd[#cmd] or nil)
             ---@diagnostic disable-next-line: cast-local-type
             agent = has_function_calling and agent or self
+            if not agent or not agent.chat then
+                return
+            end
+            result = type(result) == "table" and result or {}
             local formatted_name = opts.format_tool and opts.format_tool(display_name, self) or display_name
             local to_llm = nil
             local to_user = nil
@@ -202,9 +276,12 @@ function M.create_output_handlers(display_name, has_function_calling, opts)
             end
 
             if result.images and #result.images > 0 then
-                for _, image in ipairs(result.images) do
-                    local cached_file_path = image_cache.save_image(image.data, image.mimeType)
-                    local id = cached_file_path
+                for idx, image in ipairs(result.images) do
+                    local save_ok, cached_file_path = pcall(image_cache.save_image, image.data, image.mimeType)
+                    if not save_ok then
+                        cached_file_path = nil
+                    end
+                    local id = cached_file_path or string.format("mcp-%s-%d", os.time(), idx)
                     table.insert(images, {
                         id = id,
                         base64 = image.data,
@@ -231,7 +308,7 @@ function M.create_output_handlers(display_name, has_function_calling, opts)
                         local file_name = vim.fn.fnamemodify(file, ":t")
                         to_user = to_user .. string.format("\n![%s](%s)\n", file_name, vim.fn.fnameescape(file))
                     else
-                        to_user = to_user .. string.format("\n![Image not saved properly](%s)\n", file)
+                        to_user = to_user .. "\n![Image not saved properly]()\n"
                     end
                 end
             end

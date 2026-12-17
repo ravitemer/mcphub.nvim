@@ -13,9 +13,10 @@ return {
         local dir_info = buf_utils.get_directory_info(vim.fn.getcwd())
 
         -- Format visible and loaded buffers
+        local active_bufnr = editor_info.last_active and editor_info.last_active.bufnr or nil
         local visible = vim.tbl_map(
             function(buf)
-                return string.format("%s%s", buf.name, buf.bufnr == editor_info.last_active.bufnr and " (active)" or "")
+                return string.format("%s%s", buf.name, buf.bufnr == active_bufnr and " (active)" or "")
             end,
             vim.tbl_filter(function(buf)
                 return buf.is_visible
@@ -24,7 +25,7 @@ return {
 
         local loaded = vim.tbl_map(
             function(buf)
-                return string.format("%s%s", buf.name, buf.bufnr == editor_info.last_active.bufnr and " (active)" or "")
+                return string.format("%s%s", buf.name, buf.bufnr == active_bufnr and " (active)" or "")
             end,
             vim.tbl_filter(function(buf)
                 return (not buf.is_visible) and buf.is_loaded

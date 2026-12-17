@@ -65,33 +65,52 @@ function M.check()
 
     local version = require("mcphub.utils.version")
     info(fmt("mcphub.nvim version: %s", version.PLUGIN_VERSION))
-    info("mcp-hub binary:")
 
-    --find mcp-hub
-    local State = require("mcphub.state")
-    local validation = require("mcphub.utils.validation")
-    local merged_config = State.config
-    local cmd = merged_config.cmd
-    local cmdArgs = merged_config.cmdArgs
-    local mcp_hub_path = cmd .. " " .. table.concat(cmdArgs or {}, " ")
-    local required_version = version.REQUIRED_NODE_VERSION.string
-    info("  mcp-hub required version: " .. required_version)
-    local installed_version = vim.fn.system(mcp_hub_path .. " --version")
-    installed_version = vim.trim(installed_version)
-    if vim.v.shell_error ~= 0 then
-        error(fmt("mcp-hub not found: %s", mcp_hub_path))
-    else
-        if installed_version == required_version then
-            info("  mcp-hub installed version: " .. installed_version)
+    local state = require("mcphub.state")
+    local config = state.config or {}
+    local cli_ok = false
+    if config.server_url then
+        local valid, reason = require("mcphub.utils.remote").validate(config)
+        if valid then
+            info("Remote HTTPS hub. The local mcp-hub CLI is unused.")
         else
-            warn(fmt("  mcp-hub installed version: %s", installed_version))
+            error(reason)
+        end
+    else
+        info("mcp-hub binary:")
+        if not config.install_mode then
+            config = require("mcphub.utils").get_default_cmds(config)
+        end
+        local executable = type(config.cmd) == "string" and config.cmd or ""
+        local path = executable ~= "" and vim.fn.exepath(executable) or ""
+        info(fmt("  %s executable: %s", config.install_mode, path ~= "" and path or executable))
+        info("  Required mcp-hub " .. version.requirement)
+
+        local result = version.probe(config)
+        if result.ok then
+            cli_ok = true
+            ok(fmt("mcp-hub version %s is compatible", result.version))
+        else
+            error(result.message)
         end
     end
-    local validation_result = validation.validate_version(installed_version)
-    if not validation_result.ok then
-        error(fmt("mcp-hub version not compatible: %s", validation_result.error.message))
-    else
-        ok(fmt("mcp-hub version %s is compatible", installed_version))
+    local hub = state.hub_instance
+    if hub and hub:is_ready() then
+        local response = hub:get_health({ timeout = 3000 })
+        local live = version.check_hub(response, (state.current_hub or {}).workspace_digest)
+        if live.ok then
+            if config.server_url then
+                ok("Remote mcp-hub " .. live.version .. " is compatible")
+            else
+                ok("Running mcp-hub " .. live.version .. " matches the current workspace")
+            end
+        else
+            error(live.message)
+        end
+    elseif hub and hub.compatibility_error then
+        error(hub.compatibility_error)
+    elseif cli_ok or config.server_url then
+        info("No active hub to check.")
     end
 
     start("Plugin Dependencies:")
@@ -110,7 +129,9 @@ function M.check()
     start("Libraries:")
 
     for _, library in ipairs(M.libraries) do
-        if lib_available(library.name) then
+        if config.server_url and library.name == "node" then
+            info("Remote editing does not require local Node. A stdio client needs its own CLI.")
+        elseif lib_available(library.name) then
             ok(fmt("%s installed", library.name))
         else
             if library.optional then

@@ -1,12 +1,12 @@
 local Error = require("mcphub.utils.errors")
 local ImageCache = require("mcphub.utils.image_cache")
-local Job = require("plenary.job")
 local MCPHub = require("mcphub.hub")
 local State = require("mcphub.state")
 local log = require("mcphub.utils.log")
 local native = require("mcphub.native")
 local utils = require("mcphub.utils")
 local validation = require("mcphub.utils.validation")
+local version = require("mcphub.utils.version")
 
 -- Initialize global variables for lualine integration
 vim.g.mcphub_status = "stopped"
@@ -79,25 +79,10 @@ function M.setup(opts)
         end
     end
 
-    ---Version check handler
-    ---@param job Job
-    ---@param code number
-    ---@param config MCPHub.Config
-    local function _handle_version_check(job, code, config)
-        if code ~= 0 then
-            return _on_setup_failed(
-                Error(
-                    "SETUP",
-                    Error.Types.SETUP.MISSING_DEPENDENCY,
-                    "mcp-hub exited with non-zero code. Please verify your installation."
-                )
-            )
-        end
-
-        -- Validate version
-        local version_result = validation.validate_version(job:result()[1])
-        if not version_result.ok then
-            return _on_setup_failed(version_result.error)
+    local function _handle_version_check(result, config)
+        if not result.ok then
+            local code = result.missing and Error.Types.SETUP.MISSING_DEPENDENCY or Error.Types.SETUP.VERSION_MISMATCH
+            return _on_setup_failed(Error("SETUP", code, result.message))
         end
 
         -- Create hub instance
@@ -131,10 +116,15 @@ function M.setup(opts)
     local cmds = utils.get_default_cmds(config)
     config.cmd = cmds.cmd
     config.cmdArgs = cmds.cmdArgs
+    config.install_mode = cmds.install_mode
     if type(config.auto_approve) == "boolean" and config.auto_approve == true then
         vim.g.mcphub_auto_approve = vim.g.mcphub_auto_approve == nil and true or vim.g.mcphub_auto_approve
     end
     log.setup(config.log)
+    require("mcphub.utils.text").setup(config.ui)
+    if State.ui_instance then
+        pcall(State.ui_instance.cleanup, State.ui_instance)
+    end
     State.ui_instance = require("mcphub.ui"):new(config.ui)
     State.config = config
 
@@ -158,55 +148,38 @@ function M.setup(opts)
         end,
     })
 
-    -- Handle directory changes for workspace-aware mode
-    if config.workspace.enabled and config.workspace.reload_on_dir_changed then
+    -- Handle directory changes for workspace-aware mode (debounced)
+    if not config.server_url and config.workspace.enabled and config.workspace.reload_on_dir_changed then
+        local dir_change_gen = 0
         vim.api.nvim_create_autocmd("DirChanged", {
             group = group,
             callback = vim.schedule_wrap(function()
                 if State.hub_instance then
-                    -- Small delay to ensure directory change is complete
+                    dir_change_gen = dir_change_gen + 1
+                    local current_gen = dir_change_gen
+                    -- Small debounce to collapse rapid directory changes
                     vim.defer_fn(function()
-                        State.hub_instance:handle_directory_change()
+                        if current_gen == dir_change_gen and State.hub_instance then
+                            State.hub_instance:handle_directory_change()
+                        end
                     end, 100)
                 end
             end),
         })
     end
 
-    -- Start version check
-    local ok, job = pcall(function()
-        ---@diagnostic disable-next-line: missing-fields
-        return Job:new({
-            command = config.cmd,
-            args = utils.clean_args({ config.cmdArgs, "--version" }),
-            on_exit = vim.schedule_wrap(function(j, code)
-                _handle_version_check(j, code, config)
-            end),
-        })
+    if config.server_url then
+        local valid, reason = require("mcphub.utils.remote").validate(config)
+        if not valid then
+            return _on_setup_failed(Error("SETUP", Error.Types.SETUP.INVALID_CONFIG, reason))
+        end
+        -- The remote service is checked by the live health probe. No local CLI is needed.
+        _handle_version_check({ ok = true }, config)
+        return State.hub_instance
+    end
+    version.probe(config, function(result)
+        _handle_version_check(result, config)
     end)
-
-    local help_msg = [[mcp-hub executable not found. Please ensure:
-1. For global install: Run 'npm install -g mcp-hub@latest'
-2. For bundled install: Set build = 'bundled_build.lua' in lazy spec and use_bundled_binary = true in config.
-3. For custom install: Verify cmd/cmdArgs point to valid mcp-hub executable
-]]
-    if not ok then
-        -- Handle executable not found error
-        return _on_setup_failed(Error("SETUP", Error.Types.SETUP.MISSING_DEPENDENCY, help_msg, { stack = job }))
-    end
-
-    -- Start the job (uv.spawn might fail)
-    local spawn_ok, err = pcall(job.start, job)
-    if not spawn_ok then
-        -- Handle spawn error
-        return _on_setup_failed(
-            Error(
-                "SETUP",
-                Error.Types.SETUP.MISSING_DEPENDENCY,
-                "Failed to spawn mcp-hub process: " .. tostring(err) .. "\n\n" .. help_msg
-            )
-        )
-    end
 
     return State.hub_instance
 end

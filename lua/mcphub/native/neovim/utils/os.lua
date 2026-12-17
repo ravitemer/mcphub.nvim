@@ -22,10 +22,10 @@ function M.get_os_info()
         },
         cwd = vim.fn.getcwd(),
         env = {
-            shell = os.getenv("SHELL"),
-            term = os.getenv("TERM"),
-            user = os.getenv("USER"),
-            home = os.getenv("HOME"),
+            shell = os.getenv("SHELL") or os.getenv("COMSPEC") or "unknown",
+            term = os.getenv("TERM") or "unknown",
+            user = os.getenv("USER") or os.getenv("USERNAME") or "unknown",
+            home = os.getenv("HOME") or os.getenv("USERPROFILE") or vim.fn.expand("~"),
         },
     }
     return os_info

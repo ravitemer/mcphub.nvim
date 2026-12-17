@@ -13,7 +13,11 @@ local function get_unique_filename(data, mime_type)
     -- local hash = vim.fn.sha256(data)
     local time = os.time() + counter
     counter = counter + 1
-    local ext = mime_type:match("image/(%w+)") or "bin"
+    local ext = type(mime_type) == "string" and mime_type:match("image/([%w%-%+]+)") or "bin"
+    ext = ext:gsub("[^%w]", "")
+    if ext == "" then
+        ext = "bin"
+    end
     return string.format("%s.%s", time, ext)
 end
 --- Save image to temp file and return file path
@@ -21,6 +25,7 @@ end
 ---@param mime_type string MIME type of the image
 ---@return string|nil filepath Path to saved file
 function M.save_image(data, mime_type)
+    vim.fn.mkdir(M.cache_dir, "p")
     local filename = get_unique_filename(data, mime_type)
     local filepath = M.cache_dir .. "/" .. filename
 
@@ -32,17 +37,16 @@ function M.save_image(data, mime_type)
     end
 
     local success, result = pcall(function()
-        -- Try base64 decode if it looks like base64
-        if type(data) == "string" and data:match("^[A-Za-z0-9+/]+=*$") then
-            local ok, decoded = pcall(vim.base64.decode, data)
-            if ok then
-                file:write(decoded)
-                return
-            end
-        end
-
-        -- Handle binary/blob data
+        -- Try base64 decode if it looks like base64 (strip embedded newlines first)
         if type(data) == "string" then
+            local compact = data:gsub("%s+", "")
+            if #compact > 0 and compact:match("^[A-Za-z0-9+/]+=*$") then
+                local ok, decoded = pcall(vim.base64.decode, compact)
+                if ok then
+                    file:write(decoded)
+                    return
+                end
+            end
             file:write(data)
         else
             error("Unsupported data type: " .. type(data))

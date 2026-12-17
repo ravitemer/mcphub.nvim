@@ -45,18 +45,26 @@ local Installers = {
                 return
             end
             local cc_chat = require("codecompanion").chat()
+            if not cc_chat then
+                vim.notify("Could not open CodeCompanion chat buffer", vim.log.levels.ERROR)
+                return
+            end
             cc_chat:add_message({
                 role = "user",
                 content = guide,
             }, {
                 visible = false,
             })
-            cc_chat:add_buf_message({
-                role = "user",
-                content = "@{mcp} I have provided you a guide to create Lua native MCP servers for mcphub.nvim plugin. My Neovim config directory is '"
-                    .. vim.fn.stdpath("config")
-                    .. "'. Once you understood the guide thoroughly, please ask me what kind of server, tools, or resources I want to create.",
-            })
+            local msg = "@{mcp} I have provided you a guide to create Lua native MCP servers for mcphub.nvim plugin. My Neovim config directory is '"
+                .. vim.fn.stdpath("config")
+                .. "'. Once you understood the guide thoroughly, please ask me what kind of server, tools, or resources I want to create."
+            if type(cc_chat.add_buf_message) == "function" then
+                cc_chat:add_buf_message({ role = "user", content = msg })
+            elseif cc_chat.prompt and type(cc_chat.prompt.add) == "function" then
+                cc_chat.prompt:add({ role = "user", content = msg })
+            else
+                cc_chat:add_message({ role = "user", content = msg })
+            end
         end,
     },
 }

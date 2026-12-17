@@ -61,22 +61,23 @@ vim.print(info)]],
     handler = function(req, res)
         local code = req.params.code
         if not code then
-            return res:error("code field is required."):send()
+            return res:error("code field is required.")
         end
 
-        -- Construct Lua heredoc
-        local src = string.format(
-            [[
-lua << EOF
-%s
-EOF]],
-            code
-        )
+        -- Pick a heredoc terminator guaranteed not to appear in the user code
+        local marker = "MCPHUB_LUA_EOF"
+        local suffix = 0
+        while code:find(marker, 1, true) do
+            suffix = suffix + 1
+            marker = "MCPHUB_LUA_EOF_" .. tostring(suffix)
+        end
+
+        local src = string.format("lua << %s\n%s\n%s", marker, code, marker)
 
         -- Execute with output capture
         local result = api.nvim_exec2(src, { output = true })
 
-        if result.output then
+        if result.output and result.output ~= "" then
             return res:text(result.output):send()
         else
             return res:text("Code executed successfully. (No output)"):send()

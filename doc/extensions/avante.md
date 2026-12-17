@@ -150,7 +150,7 @@ For more control, configure auto-approval per server or per tool in your `server
 You can also toggle auto-approval from the Hub UI:
 - Press `a` on a server line to toggle auto-approval for all tools on that server
 - Press `a` on an individual tool to toggle auto-approval for just that tool
-- Resources are always auto-approved (no configuration needed)
+- Model-initiated resource reads via `access_mcp_resource` follow the same `auto_approve` rules
 
 ### Function-Based Auto-Approval
 
@@ -204,9 +204,10 @@ require("mcphub").setup({
 ### Auto-Approval Priority
 
 The system checks auto-approval in this order:
-1. **Function**: Custom `auto_approve` function (if provided)
-2. **Server-specific**: `autoApprove` field in server config
-3. **Default**: Show confirmation dialog
+1. **Function**: Custom `auto_approve` function (if provided) — its decision is authoritative over `servers.json` `autoApprove`
+2. **Global toggle / boolean**: `vim.g.mcphub_auto_approve` (toggled with `ga`) or boolean `auto_approve`
+3. **Server-specific**: `autoApprove` field in server config
+4. **Default**: Show confirmation dialog
 
 
 ## Usage
