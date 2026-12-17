@@ -330,7 +330,6 @@ REQUIREMENTS                           *mcphub.nvim-installation-requirements*
 
 - Neovim with LuaJIT and |vim.system and vim.iter| (0.10 or newer)
 - Node.js >= 22.0.0
-- plenary.nvim <https://github.com/nvim-lua/plenary.nvim>
 - mcp-hub <https://github.com/ravitemer/mcp-hub> (installed separately or by the bundled build)
 - jq <https://github.com/jqlang/jq> (optional, for better servers.json formatting)
 
@@ -357,9 +356,6 @@ install -g mcp-hub@5.0.0`) or manage the install separately.
 >lua
     {
         "ravitemer/mcphub.nvim",
-        dependencies = {
-            "nvim-lua/plenary.nvim",
-        },
         -- Install the matching global mcp-hub package separately.
         config = function()
             require("mcphub").setup()
@@ -385,9 +381,6 @@ remove any custom `cmd` or `cmdArgs` overrides you no longer need.
 >lua
     {
         "ravitemer/mcphub.nvim",
-        dependencies = {
-            "nvim-lua/plenary.nvim",
-        },
         build = "bundled_build.lua",  -- Bundles `mcp-hub` binary along with the neovim plugin
         config = function()
             require("mcphub").setup({
@@ -424,9 +417,6 @@ below:
 >lua
     {
         "ravitemer/mcphub.nvim",
-        dependencies = {
-            "nvim-lua/plenary.nvim",
-        },
         config = function()
             require("mcphub").setup({
                 cmd = "node",
@@ -521,9 +511,6 @@ detail.
 >lua
     {
         "ravitemer/mcphub.nvim",
-        dependencies = {
-            "nvim-lua/plenary.nvim",
-        },
         -- This example assumes the matching global mcp-hub package is already installed.
         config = function()
             require("mcphub").setup({
@@ -547,6 +534,7 @@ detail.
 
                 ---Chat-plugin related options-----------------
                 auto_approve = false, -- Auto approve mcp tool calls
+                auto_start = true, -- Start hub on setup(); set false to defer until :MCPHub or chat opens
                 auto_toggle_mcp_servers = true, -- Let LLMs start and stop MCP servers automatically
                 extensions = {
                     avante = {

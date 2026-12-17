@@ -39,7 +39,6 @@ MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 
 
 - **Neovim** `>= 0.10.0` (built with LuaJIT)
 - **Node.js** `>= 22.0.0`
-- **[plenary.nvim](https://github.com/nvim-lua/plenary.nvim)**
 - **[jq](https://github.com/jqlang/jq)** *(optional, for sorted `servers.json` formatting)*
 
 ### Option 1: Bundled Backend (Recommended)
@@ -49,9 +48,6 @@ Keeps the exact matching [`mcp-hub`](https://github.com/ravitemer/mcp-hub) CLI p
 ```lua
 {
     "ravitemer/mcphub.nvim",
-    dependencies = {
-        "nvim-lua/plenary.nvim",
-    },
     build = "bundled_build.lua", -- Installs and verifies the pinned mcp-hub binary
     config = function()
         require("mcphub").setup({
@@ -72,9 +68,6 @@ npm install -g mcp-hub@5.0.0
 ```lua
 {
     "ravitemer/mcphub.nvim",
-    dependencies = {
-        "nvim-lua/plenary.nvim",
-    },
     config = function()
         require("mcphub").setup()
     end,

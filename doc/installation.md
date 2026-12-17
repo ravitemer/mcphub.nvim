@@ -6,7 +6,6 @@ Please read the [getting started](/index) guide before reading this.
 
 - Neovim with LuaJIT and [vim.system and vim.iter](https://neovim.io/doc/user/news-0.10/) (0.10 or newer)
 - Node.js >= 22.0.0
-- [plenary.nvim](https://github.com/nvim-lua/plenary.nvim)
 - [mcp-hub](https://github.com/ravitemer/mcp-hub) (installed separately or by the bundled build)
 - [jq](https://github.com/jqlang/jq) (optional, for better servers.json formatting)
 
@@ -25,9 +24,6 @@ If you already share a global `mcp-hub` installation, update it to the backend v
 ```lua
 {
     "ravitemer/mcphub.nvim",
-    dependencies = {
-        "nvim-lua/plenary.nvim",
-    },
     -- Install the matching global mcp-hub package separately.
     config = function()
         require("mcphub").setup()
@@ -46,9 +42,6 @@ Keep both settings below. If switching from a global build hook, replace it and 
 ```lua
 {
     "ravitemer/mcphub.nvim",
-    dependencies = {
-        "nvim-lua/plenary.nvim",
-    },
     build = "bundled_build.lua",  -- Bundles `mcp-hub` binary along with the neovim plugin
     config = function()
         require("mcphub").setup({
@@ -76,9 +69,6 @@ Ideal for development. You can provide the command that our plugin should use to
 ```lua
 {
     "ravitemer/mcphub.nvim",
-    dependencies = {
-        "nvim-lua/plenary.nvim",
-    },
     config = function()
         require("mcphub").setup({
             cmd = "node",

@@ -9,12 +9,7 @@ local fmt = string.format
 
 local M = {}
 
-M.deps = {
-    {
-        name = "plenary.nvim",
-        plugin_name = "plenary",
-    },
-}
+M.deps = {}
 
 M.libraries = {
     {
@@ -113,15 +108,17 @@ function M.check()
         info("No active hub to check.")
     end
 
-    start("Plugin Dependencies:")
-    for _, plugin in ipairs(M.deps) do
-        if plugin_available(plugin.plugin_name) then
-            ok(fmt("%s installed", plugin.name))
-        else
-            if plugin.optional then
-                warn(plugin.failed_msg or fmt("%s not found", plugin.name))
+    if #M.deps > 0 then
+        start("Plugin Dependencies:")
+        for _, plugin in ipairs(M.deps) do
+            if plugin_available(plugin.plugin_name) then
+                ok(fmt("%s installed", plugin.name))
             else
-                error(plugin.failed_msg or fmt("%s not found", plugin.name))
+                if plugin.optional then
+                    warn(plugin.failed_msg or fmt("%s not found", plugin.name))
+                else
+                    error(plugin.failed_msg or fmt("%s not found", plugin.name))
+                end
             end
         end
     end

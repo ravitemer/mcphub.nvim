@@ -452,7 +452,7 @@ T["copilotchat deduplicates >64-char colliding tool names and raises error on is
     local orig_funcs = package.loaded["CopilotChat.functions"]
     local mcphub = require("mcphub")
     local orig_get = mcphub.get_hub_instance
-    local async = require("plenary.async")
+    local async = require("mcphub.utils.async")
 
     local ok, err = pcall(function()
         local fake_chat = { config = { functions = {} } }

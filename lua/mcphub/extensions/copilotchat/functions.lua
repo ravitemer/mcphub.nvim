@@ -75,7 +75,7 @@ function M.register(opts)
         return
     end
 
-    local async = require("plenary.async")
+    local async = require("mcphub.utils.async")
     local cf_ok, chat_functions = pcall(require, "CopilotChat.functions")
     if not cf_ok then
         chat_functions = nil

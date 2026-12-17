@@ -130,9 +130,9 @@ T["missing and non-regular files never prompt or run"] = function()
     end)
 end
 
-T["ordinary tool prompts still return Yes through Plenary"] = function()
+T["ordinary tool prompts still return Yes inside async coroutine"] = function()
     local outcome
-    require("plenary.async").run(function()
+    require("mcphub.utils.async").run(function()
         local yes, cancelled = UI.confirm("Confirm test operation")
         outcome = { yes, cancelled }
     end)
@@ -187,7 +187,7 @@ T["opt-in workspace notice shows once when discovery is off and stays hidden aft
 end
 
 T["global context spawns hub in fixed private directory while preserving CWD env"] = function()
-    local Job = require("plenary.job")
+    local Job = require("mcphub.utils.job")
     local orig_new = Job.new
     with_project(function(hub)
         State.config = dofile("lua/mcphub/config.lua").setup({ workspace = { enabled = false } })

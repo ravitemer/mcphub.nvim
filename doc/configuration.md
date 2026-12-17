@@ -9,9 +9,6 @@ All options are optional with sensible defaults. See below for each option in de
 ```lua
 {
     "ravitemer/mcphub.nvim",
-    dependencies = {
-        "nvim-lua/plenary.nvim",
-    },
     -- This example assumes the matching global mcp-hub package is already installed.
     config = function()
         require("mcphub").setup({
@@ -35,6 +32,7 @@ All options are optional with sensible defaults. See below for each option in de
 
             ---Chat-plugin related options-----------------
             auto_approve = false, -- Auto approve mcp tool calls
+            auto_start = true, -- Start hub on setup(); set false to defer until :MCPHub or chat opens
             auto_toggle_mcp_servers = true, -- Let LLMs start and stop MCP servers automatically
             extensions = {
                 avante = {

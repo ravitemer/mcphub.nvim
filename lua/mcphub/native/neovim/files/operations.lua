@@ -1,4 +1,37 @@
-local Path = require("plenary.path")
+local uv = vim.uv or vim.loop
+
+local function resolve_path(p)
+    return vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(p), ":p"))
+end
+
+local function path_exists(p)
+    return uv.fs_stat(p) ~= nil
+end
+
+local function read_file(p)
+    local fd, err = io.open(p, "r")
+    if not fd then
+        error(err or ("Failed to open file: " .. tostring(p)))
+    end
+    local content = fd:read("*a")
+    fd:close()
+    return content
+end
+
+local function iter_lines(p)
+    local fd, err = io.open(p, "r")
+    if not fd then
+        error(err or ("Failed to open file: " .. tostring(p)))
+    end
+    return function()
+        local line = fd:read("*line")
+        if line == nil then
+            fd:close()
+            return nil
+        end
+        return line
+    end
+end
 
 ---Basic file operations tools
 ---@type MCPTool[]
@@ -28,9 +61,9 @@ local file_tools = {
         },
         handler = function(req, res)
             local params = req.params
-            local p = Path:new(params.path)
+            local file_path = resolve_path(params.path)
 
-            if not p:exists() then
+            if not path_exists(file_path) then
                 return res:error("File not found: " .. params.path)
             end
             if params.start_line ~= nil or params.end_line ~= nil then
@@ -42,7 +75,7 @@ local file_tools = {
                 local extracted = {}
                 local current_line = 0
 
-                for line in p:iter() do
+                for line in iter_lines(file_path) do
                     current_line = current_line + 1
                     if current_line >= start_line and (end_line == -1 or current_line <= end_line) then
                         table.insert(extracted, string.format("%4d │ %s", current_line, line))
@@ -53,7 +86,7 @@ local file_tools = {
                 end
                 return res:text(table.concat(extracted, "\n")):send()
             else
-                return res:text(p:read()):send()
+                return res:text(read_file(file_path)):send()
             end
         end,
     },
@@ -75,13 +108,20 @@ local file_tools = {
             required = { "path", "new_path" },
         },
         handler = function(req, res)
-            local p = Path:new(req.params.path)
-            if not p:exists() then
+            local source = resolve_path(req.params.path)
+            if not path_exists(source) then
                 return res:error("Source path not found: " .. req.params.path)
             end
 
-            local new_p = Path:new(req.params.new_path)
-            p:rename({ new_name = new_p.filename })
+            local target = resolve_path(req.params.new_path)
+            local target_parent = vim.fs.dirname(target)
+            if target_parent and target_parent ~= "" then
+                vim.fn.mkdir(target_parent, "p")
+            end
+            local ok_rename = vim.fn.rename(source, target)
+            if ok_rename ~= 0 then
+                return res:error("Failed to move " .. req.params.path .. " to " .. req.params.new_path)
+            end
             return res:text(string.format("Moved %s to %s", req.params.path, req.params.new_path)):send()
         end,
     },
@@ -115,14 +155,12 @@ local file_tools = {
             end
 
             for i, path in ipairs(params.paths) do
-                local p = Path:new(path)
+                local file_path = resolve_path(path)
 
-                if not p:exists() then
+                if not path_exists(file_path) then
                     table.insert(errors, string.format("File %d not found: %s", i, path))
                 else
-                    local success, content = pcall(function()
-                        return p:read()
-                    end)
+                    local success, content = pcall(read_file, file_path)
 
                     if success then
                         table.insert(results, {
@@ -196,16 +234,14 @@ local file_tools = {
             end
 
             for i, path in ipairs(params.paths) do
-                local p = Path:new(path)
+                local target = resolve_path(path)
 
-                if not p:exists() then
+                if not path_exists(target) then
                     table.insert(errors, string.format("Path %d not found: %s", i, path))
                 else
-                    local success, err = pcall(function()
-                        p:rm({ recursive = true })
-                    end)
+                    local success, err = pcall(vim.fn.delete, target, "rf")
 
-                    if success then
+                    if success and err == 0 then
                         table.insert(results, {
                             path = path,
                             index = i,

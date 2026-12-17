@@ -2,7 +2,7 @@ local T = MiniTest.new_set()
 local eq = MiniTest.expect.equality
 
 T["SSE streams events without recording the session or curl progress"] = function()
-    local Job = require("plenary.job")
+    local Job = require("mcphub.utils.job")
     local original = Job.new
     local opts
     Job.new = function(_, args)

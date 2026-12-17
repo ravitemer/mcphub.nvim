@@ -267,14 +267,10 @@ function MainView:handle_workspace_kill(context)
     local warning_line = NuiLine()
     warning_line:append("This will terminate the hub process.", Text.highlights.error)
     table.insert(confirm_lines, warning_line)
-    local async = require("plenary.async")
-
-    async.run(function()
-        local confirmed, cancelled = ui_utils.confirm(confirm_lines, {
-            min_width = 60,
-            max_width = 80,
-        })
-
+    ui_utils.confirm(confirm_lines, {
+        min_width = 60,
+        max_width = 80,
+    }, function(confirmed, cancelled)
         if confirmed and not cancelled then
             -- Kill the process (uv.kill returns 0 on success or nil, err on failure)
             local uv = vim.uv or vim.loop
@@ -293,7 +289,7 @@ function MainView:handle_workspace_kill(context)
                 )
             end
         end
-    end, function() end)
+    end)
 end
 
 --- Handle changing directory to a workspace

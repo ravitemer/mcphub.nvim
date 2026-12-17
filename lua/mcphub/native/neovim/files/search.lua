@@ -1,6 +1,48 @@
-local Path = require("plenary.path")
 local Text = require("mcphub.utils.text")
-local scan = require("plenary.scandir")
+local uv = vim.uv or vim.loop
+
+local function resolve_dir(p)
+    local abs = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(p or "."), ":p"))
+    if #abs > 1 then
+        abs = abs:gsub("/+$", "")
+    end
+    return abs
+end
+
+local function list_dir_entries(root)
+    local handle = uv.fs_scandir(root)
+    if not handle then
+        return {}
+    end
+    local entries = {}
+    while true do
+        local name = uv.fs_scandir_next(handle)
+        if not name then
+            break
+        end
+        if name:sub(1, 1) ~= "." then
+            table.insert(entries, vim.fs.joinpath(root, name))
+        end
+    end
+    table.sort(entries)
+    -- Respect .gitignore when inside a git repository
+    if #entries > 0 and vim.fn.executable("git") == 1 then
+        local check = vim.system(
+            { "git", "-C", root, "check-ignore", "--stdin" },
+            { text = true, stdin = table.concat(entries, "\n") .. "\n" }
+        ):wait()
+        if check.code == 0 and check.stdout and check.stdout ~= "" then
+            local ignored = {}
+            for _, line in ipairs(vim.split(check.stdout, "\n", { plain = true, trimempty = true })) do
+                ignored[vim.fs.normalize(line)] = true
+            end
+            entries = vim.tbl_filter(function(entry)
+                return not ignored[vim.fs.normalize(entry)]
+            end, entries)
+        end
+    end
+    return entries
+end
 
 -- Get file info utility
 local function get_file_info(path)
@@ -51,8 +93,7 @@ local search_tools = {
             if not params.pattern or params.pattern == "" then
                 return res:error("Pattern is required for file search")
             end
-            -- local path = vim.fn.expand(params.path or ".")
-            local path = Path:new(params.path or "."):absolute()
+            local path = resolve_dir(params.path or ".")
             local pattern = params.pattern
 
             -- Build glob pattern (recursive defaults to true per inputSchema)
@@ -104,19 +145,8 @@ local search_tools = {
         },
         handler = function(req, res)
             local params = req.params
-            local path = Path:new(params.path or "."):absolute()
-            local depth = 1
-            local hidden = false
-            local respect_gitignore = true
-            local include_dirs = true
-            local scan_opts = {
-                hidden = hidden,
-                depth = depth,
-                respect_gitignore = respect_gitignore,
-                add_dirs = include_dirs,
-            }
-
-            local results = scan.scan_dir(path, scan_opts)
+            local path = resolve_dir(params.path or ".")
+            local results = list_dir_entries(path)
 
             if #results == 0 then
                 return res:text("No files found in: " .. path):send()

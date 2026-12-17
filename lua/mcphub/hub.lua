@@ -1,10 +1,10 @@
 local Error = require("mcphub.utils.errors")
-local Job = require("plenary.job")
+local Job = require("mcphub.utils.job")
 local State = require("mcphub.state")
 local config = require("mcphub.config")
 local config_manager = require("mcphub.utils.config_manager")
 local constants = require("mcphub.utils.constants")
-local curl = require("plenary.curl")
+local http = require("mcphub.utils.http")
 local version = require("mcphub.utils.version")
 local workspace_utils = require("mcphub.utils.workspace")
 
@@ -1172,8 +1172,6 @@ function MCPHub:api_request(method, path, opts)
     local request_opts = {
         url = url,
         method = method,
-        --INFO: generating custom headers file path to avoid getting .header file not found when simulataneous requests are sent
-        dump = utils.gen_dump_path(),
         headers = {
             ["Content-Type"] = "application/json",
             ["Accept"] = "application/json",
@@ -1260,14 +1258,14 @@ function MCPHub:api_request(method, path, opts)
 
     if callback then
         -- Async mode
-        curl.request(vim.tbl_extend("force", request_opts, {
+        http.request(vim.tbl_extend("force", request_opts, {
             callback = vim.schedule_wrap(function(response)
                 process_response(response)
             end),
         }))
     else
         -- Sync mode
-        return process_response(curl.request(request_opts))
+        return process_response(http.request(request_opts))
     end
 end
 

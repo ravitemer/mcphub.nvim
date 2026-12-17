@@ -1,5 +1,5 @@
 local M = {}
-local async = require("plenary.async")
+local async = require("mcphub.utils.async")
 local shared = require("mcphub.extensions.shared")
 
 --- CodeCompanion v20+ expects chat:add_tool_output(tool, { content = ... }).

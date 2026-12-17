@@ -1,7 +1,6 @@
 local M = {}
 
 local uv = (vim.loop or vim.uv)
-local path = require("plenary.path")
 local utils = require("mcphub.utils")
 
 ---Search upward from current directory for any of the look_for files
@@ -131,13 +130,16 @@ end
 ---@return table Table of workspace_path -> {pid, port, startTime}
 function M.read_workspace_cache()
     local cache_path = M.get_workspace_cache_path()
-    local cache_file = path:new(cache_path)
-
-    if not cache_file:exists() then
+    if not uv.fs_stat(cache_path) then
         return {}
     end
 
-    local content = cache_file:read()
+    local fd = io.open(cache_path, "r")
+    if not fd then
+        return {}
+    end
+    local content = fd:read("*a")
+    fd:close()
     if not content or content == "" then
         return {}
     end

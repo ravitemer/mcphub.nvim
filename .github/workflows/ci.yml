@@ -69,12 +69,11 @@ jobs:
           Move-Item $inner.FullName _neovim
           Add-Content -Path $env:GITHUB_PATH -Value "$PWD\_neovim\bin"
 
-      - name: Fetch test dependencies (plenary.nvim & mini.nvim)
+      - name: Fetch test dependencies (mini.nvim)
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p deps
-          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git deps/plenary.nvim
           git clone --depth 1 https://github.com/echasnovski/mini.nvim.git deps/mini.nvim
 
       - name: Run MiniTest suite

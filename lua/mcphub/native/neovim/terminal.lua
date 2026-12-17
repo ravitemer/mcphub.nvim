@@ -1,6 +1,6 @@
 local api = vim.api
-local Path = require("plenary.path")
 local mcphub = require("mcphub")
+local uv = vim.uv or vim.loop
 
 -- Tool to execute Lua code using nvim_exec2
 mcphub.add_tool("neovim", {
@@ -101,20 +101,21 @@ Command Execution Guide:
             return res:error("cwd field is required and cannot be empty.")
         end
 
-        -- Use Plenary Path to handle the path
-        local path = Path:new(cwd)
+        local absolute_path = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(cwd), ":p"))
+        if #absolute_path > 1 then
+            absolute_path = absolute_path:gsub("/+$", "")
+        end
 
         -- Check if the directory exists
-        if not path:exists() then
+        local stat = uv.fs_stat(absolute_path)
+        if not stat then
             return res:error("Directory does not exist: " .. cwd)
         end
 
         -- Make sure it's a directory
-        if not path:is_dir() then
+        if stat.type ~= "directory" then
             return res:error("Path is not a directory: " .. cwd)
         end
-
-        local absolute_path = path:absolute()
         local output = ""
         local stderr_output = ""
 

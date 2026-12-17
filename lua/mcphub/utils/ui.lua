@@ -2,7 +2,7 @@ local M = {}
 local NuiLine = require("mcphub.utils.nuiline")
 local State = require("mcphub.state")
 local Text = require("mcphub.utils.text")
-local async = require("plenary.async")
+local async = require("mcphub.utils.async")
 local constants = require("mcphub.utils.constants")
 
 ---@param title string Title of the floating window
@@ -276,12 +276,12 @@ end
 ---Create a confirmation window with Yes/No/Cancel options
 ---@param message string | string[] | NuiLine[] Message to display
 ---@param opts? {relative_to_chat?: boolean, min_width?: number, max_width?: number, title?:string, labels?:table, default?:string, preview?:string[]}
----@param on_choice? fun(confirmed:boolean, cancelled:boolean) For callers outside a Plenary coroutine
+---@param on_choice? fun(confirmed:boolean, cancelled:boolean) Optional callback for callers outside a coroutine
 ---@return boolean?, boolean?
 function M.confirm(message, opts, on_choice)
     opts = opts or {}
 
-    local result = async.wrap(function(callback)
+    local function show_confirm(callback)
         if not message or #message == 0 then
             return callback(false, true)
         end
@@ -575,12 +575,12 @@ function M.confirm(message, opts, on_choice)
         -- Ensure we're in normal mode for key navigation
         vim.cmd("stopinsert")
         vim.cmd("redraw")
-    end, 1)
+    end
 
     if on_choice then
-        return result(on_choice)
+        return show_confirm(on_choice)
     end
-    return result()
+    return async.await(show_confirm)
 end
 
 -- Helper function to determine window positioning

@@ -74,14 +74,14 @@ end
 T["hub api_request strips request_opts and body secrets from recorded State errors"] = function()
     local Hub = require("mcphub.hub")
     local State = require("mcphub.state")
-    local curl = require("plenary.curl")
-    local orig_request = curl.request
+    local http = require("mcphub.utils.http")
+    local orig_request = http.request
     local orig_errors = State.errors.items
 
     local ok, err = pcall(function()
         State.errors.items = {}
-        curl.request = function()
-            return { status = 500, body = "internal failure" }
+        http.request = function()
+            return { status = 500, exit = 0, body = "internal failure" }
         end
         local hub = setmetatable({
             port = 37373,
@@ -102,7 +102,7 @@ T["hub api_request strips request_opts and body secrets from recorded State erro
         eq(inspected:find("LEAK_STATE_88", 1, true), nil)
         eq(inspected:find("request_opts", 1, true), nil)
     end)
-    curl.request = orig_request
+    http.request = orig_request
     State.errors.items = orig_errors
     assert(ok, err)
 end
