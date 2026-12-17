@@ -484,11 +484,16 @@ function MCPHub:_start_context(context)
     self:fire_servers_updated()
 
     -- An incompatible listener may belong to another editor. Never restart it,
-    -- except when it is our own compatible hub running an older reviewed workspace revision.
-    self:check_server(function(is_running, is_ours, compatible, reason, digest_mismatch)
+    -- except when it is our own compatible hub running an older reviewed workspace revision
+    -- or an idle older same-major local hub left over in its shutdown-delay window after an upgrade.
+    self:check_server(function(is_running, is_ours, compatible, reason, digest_mismatch, upgrade_idle)
         if is_running and not compatible then
-            if not self.server_url and is_ours and digest_mismatch then
-                log.debug("Workspace revision approved; restarting verified hub with updated digest")
+            if not self.server_url and is_ours and (digest_mismatch or upgrade_idle) then
+                if upgrade_idle then
+                    log.info("Upgrading idle local mcp-hub daemon to match updated mcphub.nvim")
+                else
+                    log.debug("Workspace revision approved; restarting verified hub with updated digest")
+                end
                 self:handle_same_port_different_config(context)
                 return
             end
@@ -647,7 +652,14 @@ function MCPHub:check_server(callback)
         else
             local result = version.check_hub(response, (State.current_hub or {}).workspace_digest)
             self.compatibility_error = result.message
-            callback(true, result.ours == true, result.ok, result.message, result.digest_mismatch == true)
+            callback(
+                true,
+                result.ours == true,
+                result.ok,
+                result.message,
+                result.digest_mismatch == true,
+                result.upgrade_idle == true
+            )
         end
     end
     return self:get_health(opts)

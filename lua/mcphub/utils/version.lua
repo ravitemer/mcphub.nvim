@@ -119,15 +119,23 @@ function M.check_hub(response, digest)
     end
     local authenticated = response.local_auth == 1
     if not authenticated or not M.compatible(response.version) then
-        local found = stable(response.version) and (" " .. response.version) or ""
+        local parts = stable(response.version)
+        local found = parts and (" " .. response.version) or ""
+        local older_same_major = parts ~= nil
+            and parts[1] == required.major
+            and (parts[2] < required.minor or (parts[2] == required.minor and parts[3] < required.patch))
+        local no_sse_clients = response.activeClients == 0
+        local no_mcp_clients = type(response.mcpEndpoint) ~= "table" or (response.mcpEndpoint.totalClients or 0) == 0
+        local upgrade_idle = authenticated and older_same_major and no_sse_clients and no_mcp_clients
         return {
             ok = false,
             ours = authenticated,
+            upgrade_idle = upgrade_idle,
             message = "Incompatible running mcp-hub"
                 .. found
                 .. ". Required "
                 .. M.requirement
-                .. ". Close other clients and wait for the old hub to exit.",
+                .. ". Close other clients and wait for the old hub to exit (or press R in :MCPHub once idle).",
         }
     end
     if (response.workspace_digest or vim.NIL) ~= (digest or vim.NIL) then
