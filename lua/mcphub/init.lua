@@ -32,6 +32,16 @@ function M.get_hub_instance()
     return State.hub_instance
 end
 
+---Ensure a deferred hub (`auto_start = false`) has started when triggered by UI or chat commands.
+---@return MCPHub.Hub | nil
+function M.ensure_started()
+    local hub = M.get_hub_instance()
+    if hub and not hub:is_ready() and not hub.is_starting then
+        hub:start()
+    end
+    return hub
+end
+
 ---Get the current state of the MCPHub
 ---@return MCPHub.State
 function M.get_state()
@@ -101,8 +111,10 @@ function M.setup(opts)
 
         -- Setup Extensions
         require("mcphub.extensions").setup(config.extensions)
-        -- Start hub
-        hub:start()
+        -- Start hub unless deferred via `auto_start = false`
+        if config.auto_start ~= false then
+            hub:start()
+        end
     end
     -- Return if already setup or in progress
     if State.setup_state ~= "not_started" then
@@ -154,12 +166,16 @@ function M.setup(opts)
         vim.api.nvim_create_autocmd("DirChanged", {
             group = group,
             callback = vim.schedule_wrap(function()
-                if State.hub_instance then
+                if State.hub_instance and (State.hub_instance:is_ready() or State.hub_instance.is_starting) then
                     dir_change_gen = dir_change_gen + 1
                     local current_gen = dir_change_gen
                     -- Small debounce to collapse rapid directory changes
                     vim.defer_fn(function()
-                        if current_gen == dir_change_gen and State.hub_instance then
+                        if
+                            current_gen == dir_change_gen
+                            and State.hub_instance
+                            and (State.hub_instance:is_ready() or State.hub_instance.is_starting)
+                        then
                             State.hub_instance:handle_directory_change()
                         end
                     end, 100)

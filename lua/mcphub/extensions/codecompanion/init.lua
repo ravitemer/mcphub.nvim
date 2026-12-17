@@ -38,6 +38,16 @@ function M.setup(opts)
 
     --- Make MCP prompts into slash commands
     require("mcphub.extensions.codecompanion.slash_commands").setup(opts)
+
+    --- Start deferred hubs (`auto_start = false`) when the first CodeCompanion chat opens
+    local group = vim.api.nvim_create_augroup("mcphub_codecompanion_autostart", { clear = true })
+    vim.api.nvim_create_autocmd("User", {
+        pattern = "CodeCompanionChatCreated",
+        group = group,
+        callback = function()
+            require("mcphub").ensure_started()
+        end,
+    })
 end
 
 return M

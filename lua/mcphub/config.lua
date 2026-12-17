@@ -61,6 +61,7 @@ local defaults = {
     json_decode = nil,
     ---@type boolean | fun(parsed_params: MCPHub.ParsedParams): boolean | nil | string  Function to determine if a call should be auto-approved
     auto_approve = false,
+    auto_start = true, -- Start hub during setup(); set false to defer until :MCPHub or chat opens
     auto_toggle_mcp_servers = true, -- Let LLMs start and stop MCP servers automatically
     use_bundled_binary = false, -- Whether to use bundled mcp-hub binary
     ---@type table | fun(context: MCPHub.JobContext): table Global environment variables available to all MCP servers

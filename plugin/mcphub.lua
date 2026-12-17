@@ -13,6 +13,7 @@ vim.api.nvim_create_user_command("MCPHub", function(args)
     if config and State.setup_state == "not_started" then
         require("mcphub").setup(config)
     end
+    require("mcphub").ensure_started()
     if State.ui_instance then
         -- UI exists, just toggle it
         State.ui_instance:toggle(args)
