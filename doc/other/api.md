@@ -162,6 +162,13 @@ local response, err = hub:get_prompt(server_name, prompt_name, args, {
 })
 ```
 
+When `parse_response = true` is passed to `call_tool()`, the returned `MCPResponseOutput` includes:
+- `text`: Combined text output (including formatted `resource_link` entries and serialized JSON fallback when `structuredContent` is returned without text blocks)
+- `images`, `blobs`, `audios`: Binary media blocks
+- `resource_links`: Array of MCP `2025-06-18`+ `resource_link` items (`{ uri, name, title, description, mimeType }`)
+- `structured_content`: Raw MCP `2025-06-18`+ `structuredContent` payload (if present)
+- `error`: Error text when `isError = true`
+
 ### Prompt Helpers
 
 ```lua

@@ -30,7 +30,7 @@ Closing the window skips the file. MCPHub checks that the file still matches the
 
 MCPHub stores a decision and a content fingerprint for each path in its own Neovim state directory. It does not grant editor-wide trust. Tool auto-approval never approves a workspace file. Use `:MCPHubForgetWorkspace` in the project, or `:MCPHubForgetWorkspace /absolute/path/to/servers.json`, to clear a saved decision. Restart the hub to review again. Forgetting a decision does not stop an already running program.
 
-The plugin treats the reviewed project file as read-only on disk to prevent unreviewed changes. You can still toggle (`t`) reviewed project servers on or off for the current session in `:MCPHub`; to persist changes across restarts, edit the project file directly and approve the updated file when prompted. You can still manage global servers in the UI. Approval covers only this configuration file, so check the programs it references too.
+The plugin treats the reviewed project file as read-only on disk to prevent unreviewed changes. You can still toggle (`t`) reviewed project servers on or off for the current session in `:MCPHub` (and those session toggles stay preserved when you toggle global servers); to persist changes across restarts, edit the project file directly and approve the updated file when prompted. You can still manage global servers in the UI. Approval covers only this configuration file, so check the programs it references too.
 
 <p>
 <video muted controls src="https://github.com/user-attachments/assets/dd83f591-ffb2-43ad-8ef6-16de34c54997"></video>

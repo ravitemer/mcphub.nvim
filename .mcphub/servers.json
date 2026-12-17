@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "filesystem": {
+      "disabled": true,
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
@@ -9,6 +10,7 @@
       "command": "npx"
     },
     "graph_memory": {
+      "disabled": true,
       "args": [
         "-y",
         "@modelcontextprotocol/server-memory"
@@ -19,6 +21,7 @@
       }
     },
     "lsp": {
+      "disabled": true,
       "args": [
         "--workspace",
         "${workspaceFolder}",

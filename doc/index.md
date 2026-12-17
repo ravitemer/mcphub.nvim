@@ -135,23 +135,23 @@ Users can view all active workspace hubs and switch between them seamlessly thro
 
 | Category | Feature | Support | Details |
 |----------|---------|---------|-------|
-| [**Capabilities**](https://modelcontextprotocol.io/specification/2025-06-18/server) ||||
-| | Tools | ✅ | Full support |
+| [**Capabilities**](https://modelcontextprotocol.io/specification/2025-11-25/server) ||||
+| | Tools | ✅ | Full support (`title`, `structuredContent`, `nextCursor` pagination, server-side `enabled_tools`/`disabled_tools` globs) |
 | | 🔔 Tool List Changed | ✅ | Real-time updates |
-| | Resources | ✅ | Full support |
+| | Resources | ✅ | Full support (`resource_link`, images/blobs/audio, `nextCursor` pagination) |
 | | 🔔 Resource List Changed | ✅ | Real-time updates |
 | | Resource Templates | ✅ | URI templates |
-| | Prompts | ✅ | Full support |
+| | Prompts | ✅ | Full support (`nextCursor` pagination) |
 | | 🔔 Prompts List Changed | ✅ | Real-time updates |
 | | Roots | ❌ | Not supported |
 | | Sampling | ❌ | Not supported |
 | **MCP Server Transports** ||||
-| | [Streamable-HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http) | ✅ | Primary transport protocol for remote servers |
-| | [SSE](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#backwards-compatibility) | ✅ | Fallback transport for remote servers |
-| | [STDIO](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#stdio) | ✅ | For local servers & external client bridge |
+| | [Streamable-HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) | ✅ | Primary transport for both remote servers and unified `/mcp` endpoint |
+| | [SSE](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#backwards-compatibility) | ✅ | Backwards-compatible fallback for legacy remote servers and `/mcp` + `/messages` clients |
+| | [STDIO](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) | ✅ | For local servers & external client bridge |
 | **Authentication** ||||
 | | Paired Local Auth (`local-auth-v1`) | ✅ | Loopback-only (`127.0.0.1`) with role-separated `0600` bearer tokens |
-| | [OAuth](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) | ✅ | With PKCE flow |
+| | [OAuth 2.1 + PKCE](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) | ✅ | Dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks |
 | | Headers | ✅ | For API keys/tokens |
 | **Chat Integration** ||||
 | | [Avante.nvim](https://github.com/yetone/avante.nvim) | ✅ | Tools, resources, resourceTemplates, prompts (as slash_commands) |
@@ -161,13 +161,15 @@ Users can view all active workspace hubs and switch between them seamlessly thro
 | | Server Discovery | ✅ | Browse, filter, and live-search verified MCP servers |
 | | Installation | ✅ | Guided configuration from the Marketplace UI |
 | **Configuration** ||||
-| | Universal `${}` Syntax | ✅ | Environment variables and command execution across all fields |
+| | Universal `${}` Syntax | ✅ | Environment variables and command execution across all fields (including `oauth`) |
 | | VS Code Compatibility | ✅ | Support for `servers` key, `${env:}`, `${input:}`, predefined variables |
 | | JSON5 Support | ✅ | Comments and trailing commas via [`lua-json5`](https://github.com/Joakker/lua-json5) |
 | **Workspace Management** ||||
 | | Project-Local Configs | ✅ | Opt in with `workspace.enabled = true` and review each project file before use |
 | **Advanced** ||||
-| | Smart File-watching | ✅ | Smart updates with config file watching |
+| | Zero Plugin Dependencies | ✅ | Uses built-in Neovim `>= 0.10` APIs (no `plenary.nvim` required) |
+| | Lazy Startup (`auto_start`) | ✅ | Optional `auto_start = false` defers spawning `mcp-hub` until `:MCPHub` or chat opens |
+| | Smart File-watching | ✅ | Smart updates with config file watching and in-place tool filter reload |
 | | Multi-instance | ✅ | All Neovim instances stay in sync |
 | | Shutdown-delay | ✅ | Can run with configurable delay before stopping the hub |
 | | Lua Native MCP Servers | ✅ | Write once, use everywhere — write tools, resources, prompts directly in Lua |

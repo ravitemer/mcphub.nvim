@@ -274,6 +274,22 @@ See [Workspace Guide](/workspace) for detailed usage examples.
 
 ## Chat-Plugin Related Options
 
+### auto_start
+
+Default: `true`
+
+Controls whether `require("mcphub").setup()` starts the `mcp-hub` backend immediately or defers startup until you actually need it.
+
+Set `auto_start = false` if you want zero background processes (and no `${cmd: ...}` secret-manager prompts) until you open `:MCPHub` or open a CodeCompanion chat buffer:
+
+```lua
+require("mcphub").setup({
+    auto_start = false,
+})
+```
+
+When `auto_start = false`, `DirChanged` workspace switches are also deferred until the hub has been started.
+
 ### auto_approve
 
 Default: `false`

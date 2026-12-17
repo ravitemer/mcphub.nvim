@@ -223,10 +223,40 @@ MCPHub supports both `streamable-http` and `sse` remote servers.
 
 ##### Optional fields:
 - `headers`: Authentication headers (supports `${VARIABLE}` and `${cmd: command}` placeholders)
+- `oauth`: Static OAuth 2.1 client credentials and callback settings (for servers without Dynamic Client Registration, such as Slack or Figma)
 - `name`: Display name that will be shown in the UI
 - `description`: Short description about the server (useful when the server is disabled and `auto_toggle_mcp_servers` is `true`)
 
-> **Note**: Remote servers use the same universal `${}` placeholder syntax as local servers. See the Universal Placeholder Syntax section above for full details.
+> **Note**: Remote servers use the same universal `${}` placeholder syntax as local servers across `url`, `headers`, and `oauth`. See the Universal Placeholder Syntax section above for full details.
+
+#### Static OAuth Configuration (`oauth`)
+
+Remote servers that support RFC 7591 Dynamic Client Registration (DCR) work automatically without an `oauth` block. For servers that reject DCR (e.g. `HTTP 403` / `does not support dynamic client registration`) or require a pre-registered OAuth app and fixed redirect URI allowlist, configure an optional `oauth` object:
+
+```json
+{
+    "mcpServers": {
+        "slack": {
+            "url": "https://mcp.slack.com/mcp",
+            "oauth": {
+                "clientId": "${SLACK_CLIENT_ID}",
+                "clientSecret": "${SLACK_CLIENT_SECRET}",
+                "scopes": ["channels:read", "chat:write"],
+                "redirectUri": "http://127.0.0.1:3118/callback"
+            }
+        }
+    }
+}
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `clientId` | No | Pre-registered OAuth client ID (skips Dynamic Client Registration) |
+| `clientSecret` | No | Optional client secret (supports `${}` / `${cmd:}`, redacted from logs, never persisted to `oauth-storage.json`) |
+| `scopes` / `scope` | No | Space-separated string or array of OAuth scopes to request |
+| `redirectUri` | No | Custom redirect URI; loopback URLs on another port (e.g. `http://127.0.0.1:3118/callback`) automatically spin up a temporary `127.0.0.1`-only callback listener during authorization |
+| `clientMetadataUrl` | No | HTTPS URL with a non-root path for MCP `2025-11-25` Client ID Metadata Documents (SEP-991) |
+| `tokenEndpointAuthMethod` | No | Optional override: `"none"`, `"client_secret_basic"`, `"client_secret_post"`, or `"private_key_jwt"` |
 
 
 ## MCPHub Specific Fields
@@ -238,7 +268,8 @@ MCPHub adds several extra keys for each server automatically from the UI:
     "mcpServers": {
         "example": {
             "disabled": false,
-            "disabled_tools": ["expensive-tool"],
+            "enabled_tools": ["issue_*", "get_me"],
+            "disabled_tools": ["issue_delete", "expensive-tool"],
             "disabled_resources": ["resource://large-data"],
             "disabled_resourceTemplates": ["resource://{type}/{id}"],
             "disabled_prompts": ["verbose-prompt"],
@@ -251,6 +282,15 @@ MCPHub adds several extra keys for each server automatically from the UI:
     }
 }
 ```
+
+### Tool Filtering (`enabled_tools` & `disabled_tools`)
+
+Control which tools a server exposes — both inside Neovim chat extensions and to external clients connected over `/mcp` (`mcp-hub 5.1.0+`):
+
+- **`enabled_tools`** *(optional allowlist)*: Only tools matching at least one entry are enabled (`[]` disables all tools on that server).
+- **`disabled_tools`** *(optional denylist)*: Matching tools are always disabled — **denylist overrides allowlist** (e.g. `"enabled_tools": ["issue_*"]` + `"disabled_tools": ["issue_delete"]`).
+- **Wildcards:** Both fields support exact tool names as well as `*` (any characters) and `?` (single character) globs.
+- **Zero-restart live reload:** Editing `enabled_tools` or `disabled_tools` (or pressing `t` on a tool in `:MCPHub`) updates `/mcp` and Neovim extensions immediately without restarting the server process.
 
 ### Auto-Approval Configuration
 
@@ -270,7 +310,7 @@ The `autoApprove` field allows fine-grained control over which tools are automat
 - Model-initiated resource access via `access_mcp_resource` follows your `auto_approve` setting (and `"autoApprove": true` at the server level)
 - Auto-approval only applies to enabled servers and enabled tools
 - You can toggle auto-approval from the UI using the `a` keymap on servers or individual tools
-- Reviewed project config files (`.mcphub/servers.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) are treated as read-only by the UI to preserve SHA-256 verification. Toggling a project server with `t` applies for the current session; to persist changes, open the Config tab (`C`), press `e` to edit the file, and restart (`R`) to review and approve the update.
+- Reviewed project config files (`.mcphub/servers.json`, `.vscode/mcp.json`, `.cursor/mcp.json`) are treated as read-only by the UI to preserve SHA-256 verification. Toggling a project server with `t` applies for the current session and stays preserved even when you toggle global servers; to persist changes across restarts, open the Config tab (`C`), press `e` to edit the file, and restart (`R`) to review and approve the update.
 
 
 ### VS Code Format Example

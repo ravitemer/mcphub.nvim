@@ -22,17 +22,17 @@ uvx --version     # Needed for Python/uv-based MCP servers
 
 ## Version Mismatch & Upgrade Issues
 
-- `mcphub.nvim` `7.0.0` requires `mcp-hub` `>= 5.0.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- `mcphub.nvim` `7.1.0` requires `mcp-hub` `>= 5.1.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
 - Run `:checkhealth mcphub` to confirm which `mcp-hub` binary Neovim executes.
 - **Bundled installs**: rerun your plugin manager's build step (`bundled_build.lua`) and restart Neovim. A global `npm install -g` does not update a bundled copy.
-- **Global installs**: update the CLI to the matching major version (`npm install -g mcp-hub@5.0.0`) and verify `which mcp-hub`.
-- **Stuck on `6.x` / `4.x` mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.0.0`) and `mcp-hub` (`5.0.0`).
+- **Global installs**: update the CLI to the matching release (`npm install -g mcp-hub@5.1.0`) and verify `which mcp-hub`.
+- **Stuck on `6.x` / `4.x` mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.1.0`) and `mcp-hub` (`5.1.0`).
 
 ## Workspaces & Read-Only Project Configs
 
 - Project `.mcphub/servers.json` discovery is **opt-in** (`workspace.enabled = true`). Without it, only your global config is loaded.
 - After you approve a project config, it is pinned by path and SHA-256 hash (`MCP_HUB_WORKSPACE_SHA256`) and treated as **read-only** from UI writes:
-  - Pressing `t` toggles a project server for the **current session** without modifying `.mcphub/servers.json`.
+  - Pressing `t` toggles a project server for the **current session** without modifying `.mcphub/servers.json` (and stays preserved even if you toggle global servers).
   - To save changes permanently across restarts, switch to the Config tab (`C`), press `e` to edit `.mcphub/servers.json`, save, and press `R` to review and approve the updated file.
 - Run `:MCPHubForgetWorkspace` to clear a remembered Allow or Deny decision for the current project.
 
@@ -55,15 +55,17 @@ log = {
 ## OAuth Sign-In Issues
 
 - When a remote MCP server requires OAuth, `:MCPHub` opens your browser or offers a manual callback URL paste popup.
-- If a sign-in flow stalls or expires, press `R` or retry authorization from the server view to generate a fresh PKCE state.
-- OAuth tokens are stored with `0600` permissions in `oauth-storage.json` under your MCPHub state directory.
+- **`Dynamic client registration failed: HTTP 403` / `does not support dynamic client registration`** (e.g. Figma, Slack): configure pre-registered OAuth credentials via `"oauth": { "clientId": "...", "clientSecret": "...", "scopes": [...], "redirectUri": "http://127.0.0.1:3118/callback" }` in `servers.json`. See [servers.json OAuth Configuration](/mcp/servers_json#static-oauth-configuration-oauth).
+- **`Server returned an HTML page instead of JSON/MCP data`**: check the server URL path, required custom headers, or enterprise SSO/VPN login wall.
+- If a sign-in flow stalls or expires, press `R` or retry authorization from the server view to generate a fresh PKCE state (`mcp-hub 5.1.0+` also automatically invalidates revoked/expired grants via `invalidateCredentials()`).
+- OAuth tokens are stored with `0600` permissions in `oauth-storage.json` under your MCPHub data directory (static `oauth.clientSecret` is never written to `oauth-storage.json`).
 
 ## External Clients & Remote Hubs
 
 - Run `:MCPHubClientConfig` to copy ready-to-use client configs:
   - Use **Tab 1 (Stdio Bridge)** for local clients so `mcp-hub --stdio` automatically picks up rotated credentials on restart.
-  - Use **Tab 2 (Direct SSE)** when connecting from another machine (e.g. VS Code connecting to a hub on a remote VM over HTTPS).
-- **`401 Unauthorized`**: verify you are using the matching credential role (editor token for `/api/*`, MCP client token for `/mcp` and `/messages`) and that the token matches the current hub session.
+  - Use **Tab 2 (Direct HTTP)** when connecting from another machine (e.g. Codex CLI, VS Code, or Cursor connecting to a hub on a remote VM over HTTPS via Streamable HTTP on `/mcp`; legacy SSE clients can also set `"type": "sse"`).
+- **`401 Unauthorized`**: verify you are using the matching credential role (editor token for `/api/*`, MCP client token for `/mcp` and legacy `/messages`) and that the token matches the current hub session.
 - **`403 Forbidden`**: check that your reverse proxy forwards clean `Host` / `Origin` headers and does not allow untrusted browser origins.
 
 ## Port Conflicts (`EADDRINUSE`)

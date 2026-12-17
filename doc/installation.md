@@ -4,7 +4,7 @@ Please read the [getting started](/index) guide before reading this.
 
 ## Requirements
 
-- Neovim with LuaJIT and [vim.system and vim.iter](https://neovim.io/doc/user/news-0.10/) (0.10 or newer)
+- Neovim with LuaJIT and [vim.system and vim.iter](https://neovim.io/doc/user/news-0.10/) (`0.10` or newer; **no external Lua plugin dependencies** such as `plenary.nvim` are required)
 - Node.js >= 22.0.0
 - [mcp-hub](https://github.com/ravitemer/mcp-hub) (installed separately or by the bundled build)
 - [jq](https://github.com/jqlang/jq) (optional, for better servers.json formatting)
@@ -19,7 +19,7 @@ MCPHub.nvim requires [mcp-hub](https://github.com/ravitemer/mcp-hub) to manage M
 
 ### Default Installation
 
-If you already share a global `mcp-hub` installation, update it to the backend version listed for your plugin release (`mcp-hub@5.0.0` for `mcphub.nvim` `7.0.0`). Check other clients before updating a shared installation. A plugin lockfile does not pin a globally installed CLI. If you have a build hook using `@latest`, replace that tag with the version from the matching release (`npm install -g mcp-hub@5.0.0`) or manage the install separately.
+If you already share a global `mcp-hub` installation, update it to the backend version listed for your plugin release (`mcp-hub@5.1.0` for `mcphub.nvim` `7.1.0`). Check other clients before updating a shared installation. A plugin lockfile does not pin a globally installed CLI. If you have a build hook using `@latest`, replace that tag with the version from the matching release (`npm install -g mcp-hub@5.1.0`) or manage the install separately.
 
 ```lua
 {

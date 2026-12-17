@@ -162,12 +162,12 @@ MCPHub pairs **mcphub.nvim 7.1.0** with **mcp-hub 5.1.0** to manage, test, and s
 ]]
 
 local SECURITY_CONTENT = [[
-# Workspaces & Security (7.0.0 / 5.0.0)
+# Workspaces & Security (7.1.0 / 5.1.0)
 
 ## Paired Local Authentication
 
-- `mcp-hub 5.0.0` binds strictly to loopback (`127.0.0.1`) and requires per-session bearer credentials generated at startup.
-- Editor management APIs (`/api/*`) and external MCP endpoints (`/mcp`, `/messages`) use **separate credential roles**.
+- `mcp-hub 5.x` binds strictly to loopback (`127.0.0.1`) and requires per-session bearer credentials generated at startup.
+- Editor management APIs (`/api/*`) and external MCP endpoints (`/mcp`, legacy `/messages`) use **separate credential roles**.
 - Token files, `oauth-storage.json`, `workspaces.json`, and debug logs are created with `0600` permissions and redact bearer tokens and OAuth secrets automatically.
 - The global hub process runs with its working directory isolated to `stdpath("state")/mcphub/global` (`0700`) so untrusted repositories cannot hijack `node_modules` while `${CWD}` still resolves to your active project.
 
@@ -193,7 +193,7 @@ require("mcphub").setup({
 ## Why Reviewed Project Files Are Read-Only
 
 - Approved project configs are pinned by SHA-256 (`MCP_HUB_WORKSPACE_SHA256`) so neither the hub nor UI edits can silently alter reviewed commands.
-- **Session toggle (`t`):** Pressing `t` on a reviewed project server starts or stops it cleanly for the **current session** without touching `.mcphub/servers.json`.
+- **Session toggle (`t`):** Pressing `t` on a reviewed project server starts or stops it cleanly for the **current session** without touching `.mcphub/servers.json` (and stays preserved when you toggle global servers until hub restart `R`).
 - **Persisting edits:** To change or permanently enable/disable a project server, press `C` to open the Config view, then press `e` to edit `.mcphub/servers.json`, save the file, and press `R` to restart and review the updated hash.
 - **Resetting trust:** Run `:MCPHubForgetWorkspace` to forget a remembered Allow or Deny decision. Press `gc` in Hub (`H`) to switch workspace directories.
 ]]

@@ -5,7 +5,7 @@
 
 [![Neovim](https://img.shields.io/badge/Neovim-%3E%3D%200.10-57A143?style=flat-square&logo=neovim&logoColor=white)](https://neovim.io)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D%2022-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org)
-[![MCP](https://img.shields.io/badge/MCP-2025--06--18-111827?style=flat-square)](https://modelcontextprotocol.io)
+[![MCP](https://img.shields.io/badge/MCP-2025--11--25-111827?style=flat-square)](https://modelcontextprotocol.io)
 [![NixOS](https://img.shields.io/badge/NixOS-Flake-5277C3?style=flat-square&logo=nixos&logoColor=white)](https://nixos.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/NTqfxXsNuN)
@@ -25,10 +25,10 @@ MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 
 
 ## Why MCP Hub?
 
-- **One Hub, Every Neovim & External Client** — Multiple Neovim instances share a single local `mcp-hub` daemon with automatic lifecycle management and real-time sync. Connect Claude Desktop, Cursor, or VS Code to the exact same hub via `:MCPHubClientConfig`.
-- **Full MCP Transport & Auth Coverage** — Local `stdio`, remote `streamable-http` and `sse`, OAuth 2.0 with PKCE, custom headers, and universal `${VAR}` / `${cmd: ...}` / VS Code `.vscode/mcp.json` variable resolution.
-- **Interactive Neovim UI** — Add, edit, toggle, and test tools, resources, and prompts directly inside `:MCPHub`. Browse and live-search the Marketplace, inspect structured **Logs & Issues**, and customize icons (or disable Nerd Fonts with `ui.use_nerd_fonts = false`).
-- **Security-First Design (`7.0.0`)** — Local hubs bind exclusively to `127.0.0.1` with paired per-process `0600` authentication tokens (`local-auth-v1`). Project-local configs are opt-in (`workspace.enabled = true`) and reviewed in full with SHA-256 pinning before loading.
+- **One Hub, Every Neovim & External Client** — Multiple Neovim instances share a single local `mcp-hub` daemon with automatic lifecycle management and real-time sync. Connect Claude Desktop, Codex CLI, Cursor, or VS Code via `:MCPHubClientConfig` (Stdio Bridge or Direct Streamable HTTP on `/mcp`).
+- **Full MCP `2025-11-25` Transport & Auth Coverage** — Local `stdio`, remote `streamable-http` and `sse`, OAuth 2.1 + PKCE (dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks), custom headers, `nextCursor` pagination, `resource_link`, `structuredContent`, and universal `${VAR}` / `${cmd: ...}` / VS Code `.vscode/mcp.json` variable resolution.
+- **Zero External Plugin Dependencies & Interactive UI** — Built purely on Neovim `>= 0.10` APIs (no `plenary.nvim` required), with optional lazy startup (`auto_start = false`), server-side `enabled_tools`/`disabled_tools` glob filtering, live Marketplace search, 3-tab **Logs & Issues**, and customizable icons (`ui.use_nerd_fonts = false`).
+- **Security-First Design (`7.x`)** — Local hubs bind exclusively to `127.0.0.1` with paired per-process `0600` authentication tokens (`local-auth-v1`). Project-local configs are opt-in (`workspace.enabled = true`) and reviewed in full with SHA-256 pinning before loading.
 - **Built-in & Custom Lua Native Servers** — Includes the built-in **Neovim** server (interactive diff `edit_file`, files, LSP diagnostics, terminal) and **MCPHub** server, plus a simple Lua API to write native MCP servers that work across every chat plugin.
 
 ---
@@ -59,10 +59,10 @@ Keeps the exact matching [`mcp-hub`](https://github.com/ravitemer/mcp-hub) CLI p
 
 ### Option 2: Global `mcp-hub` CLI
 
-Install the matching `mcp-hub` major release (`5.0.0` pairs with `mcphub.nvim` `7.0.0`):
+Install the matching `mcp-hub` release (`5.1.0` pairs with `mcphub.nvim` `7.1.0`):
 
 ```bash
-npm install -g mcp-hub@5.0.0
+npm install -g mcp-hub@5.1.0
 ```
 
 ```lua
@@ -83,7 +83,7 @@ Run `:checkhealth mcphub` to verify your installation, then open the UI with `:M
 | Command | Description |
 |---------|-------------|
 | `:MCPHub` | Open the interactive MCP Hub interface (Servers, Marketplace, Config, Logs, Help) |
-| `:MCPHubClientConfig` | Preview and copy ready-to-paste client configs (Stdio Bridge or Direct SSE) |
+| `:MCPHubClientConfig` | Preview and copy ready-to-paste client configs (Stdio Bridge or Direct Streamable HTTP) |
 | `:MCPHubForgetWorkspace [path]` | Clear a saved Allow/Deny decision for a project config file |
 | `:checkhealth mcphub` | Verify Neovim, Node.js, CLI compatibility, local auth, and active hub health |
 
@@ -163,16 +163,17 @@ See the [CopilotChat Integration Guide](https://ravitemer.github.io/mcphub.nvim/
 
 | Category | Feature | Support | Details |
 |----------|---------|---------|---------|
-| [**MCP Capabilities**](https://modelcontextprotocol.io/specification/2025-06-18/server) | | | |
-| | Tools & `listChanged` | ✅ | Execution, schema validation, real-time list updates |
-| | Resources & Templates | ✅ | Static resources, URI templates, `listChanged`, binary/image support |
-| | Prompts & `listChanged` | ✅ | Interactive argument collection, real-time list updates |
+| [**MCP Capabilities**](https://modelcontextprotocol.io/specification/2025-11-25/server) | | | |
+| | Tools & `listChanged` | ✅ | Execution, schema sanitization, `title`, `structuredContent`, `nextCursor` pagination, live updates |
+| | Resources & Templates | ✅ | Static resources, URI templates, `resource_link`, `listChanged`, binary/image/audio support |
+| | Prompts & `listChanged` | ✅ | Interactive argument collection, `nextCursor` pagination, real-time list updates |
+| | Tool Filtering | ✅ | Server-side `enabled_tools` allowlists & `disabled_tools` `*`/`?` globs with zero-restart reload |
 | | Roots / Sampling | ❌ | Not yet supported |
 | **Transports & Auth** | | | |
-| | [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http) | ✅ | Primary transport for remote MCP servers |
-| | [SSE](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#backwards-compatibility) | ✅ | Automatic fallback transport for remote servers |
-| | [STDIO](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#stdio) | ✅ | Local MCP servers + external client bridge (`mcp-hub --stdio`) |
-| | [OAuth 2.0 + PKCE](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) | ✅ | Browser & manual callback flow with `0600` token storage |
+| | [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) | ✅ | Primary transport for both remote MCP servers and the unified `/mcp` endpoint |
+| | [SSE](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#backwards-compatibility) | ✅ | Backwards-compatible fallback for legacy remote servers and `/mcp` + `/messages` clients |
+| | [STDIO](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) | ✅ | Local MCP servers + external client bridge (`mcp-hub --stdio`) |
+| | [OAuth 2.1 + PKCE](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) | ✅ | Dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks |
 | | Custom Headers | ✅ | API keys and bearer tokens with `${}` / `${cmd:}` expansion |
 | **Chat Plugins** | | | |
 | | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | v18–v20 tools, server groups, `#{mcp:server:name}` context, `/mcp:` prompts, images |
@@ -184,6 +185,7 @@ See the [CopilotChat Integration Guide](https://ravitemer.github.io/mcphub.nvim/
 | | Fine-Grained Auto-Approve | ✅ | Global (`ga`), per-server/tool (`a`), or custom Lua policy function |
 | **Configuration & UI** | | | |
 | | Universal `${}` & VS Code | ✅ | `mcpServers` & `servers`, `${env:}`, `${cmd:}`, `${input:}`, JSON5 via `lua-json5` |
+| | Zero-Dep & Lazy Startup | ✅ | Built purely on Neovim `>= 0.10` APIs (no `plenary.nvim`); optional `auto_start = false` |
 | | Marketplace | ✅ | Browse, filter, and live-search verified servers with guided setup |
 | | Logs & Diagnostics | ✅ | 3-tab view (Hub Logs, Plugin Logs, Issues) with search & filtering |
 | | Native Lua Servers & Dev Mode | ✅ | Built-in `neovim`/`mcphub` servers, custom Lua API, hot reload on file changes |
