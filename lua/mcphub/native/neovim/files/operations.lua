@@ -38,7 +38,14 @@ end
 local file_tools = {
     {
         name = "read_file",
+        title = "Read File",
         description = "Read contents of a file",
+        annotations = {
+            readOnlyHint = true,
+            destructiveHint = false,
+            idempotentHint = true,
+            openWorldHint = false,
+        },
         inputSchema = {
             type = "object",
             properties = {
@@ -92,7 +99,14 @@ local file_tools = {
     },
     {
         name = "move_item",
+        title = "Move or Rename Path",
         description = "Move or rename a file/directory",
+        annotations = {
+            readOnlyHint = false,
+            destructiveHint = true,
+            idempotentHint = false,
+            openWorldHint = false,
+        },
         inputSchema = {
             type = "object",
             properties = {
@@ -127,7 +141,14 @@ local file_tools = {
     },
     {
         name = "read_multiple_files",
+        title = "Read Multiple Files",
         description = "Read contents of multiple files in parallel. Prefer this tool when you need to view contents of more than one file at once.",
+        annotations = {
+            readOnlyHint = true,
+            destructiveHint = false,
+            idempotentHint = true,
+            openWorldHint = false,
+        },
         inputSchema = {
             type = "object",
             properties = {
@@ -206,7 +227,14 @@ local file_tools = {
     },
     {
         name = "delete_items",
+        title = "Delete Files or Directories",
         description = "Delete multiple files or directories",
+        annotations = {
+            readOnlyHint = false,
+            destructiveHint = true,
+            idempotentHint = false,
+            openWorldHint = false,
+        },
         inputSchema = {
             type = "object",
             properties = {

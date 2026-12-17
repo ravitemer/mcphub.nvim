@@ -67,7 +67,14 @@ end
 local search_tools = {
     {
         name = "find_files",
+        title = "Find Files",
         description = "Search for files by pattern",
+        annotations = {
+            readOnlyHint = true,
+            destructiveHint = false,
+            idempotentHint = true,
+            openWorldHint = false,
+        },
         inputSchema = {
             type = "object",
             properties = {
@@ -132,7 +139,14 @@ local search_tools = {
     },
     {
         name = "list_directory",
+        title = "List Directory",
         description = "List files and directories in a path",
+        annotations = {
+            readOnlyHint = true,
+            destructiveHint = false,
+            idempotentHint = true,
+            openWorldHint = false,
+        },
         inputSchema = {
             type = "object",
             properties = {

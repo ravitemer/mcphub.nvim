@@ -6,8 +6,10 @@ local log = require("mcphub.utils.log")
 
 ---@class MCPTool
 ---@field name string Tool identifier
+---@field title? string Optional human-readable display title (MCP 2025-06-18+)
 ---@field description string|fun():string Tool description or function returning description
 ---@field inputSchema? table|fun():table JSON Schema for input validation or function returning schema
+---@field annotations? table Optional MCP tool annotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
 ---@field handler fun(req: ToolRequest, res: ToolResponse): nil | table Tool handler function
 ---@field needs_confirmation_window? boolean Whether the tool requires a confirmation window before execution
 
@@ -26,6 +28,7 @@ local log = require("mcphub.utils.log")
 
 ---@class MCPPrompt
 ---@field name? string Prompt identifier
+---@field title? string Optional human-readable display title (MCP 2025-06-18+)
 ---@field description? string|fun():string Prompt description or function returning description
 ---@field arguments? MCPPromptArgument[]|fun():MCPPromptArgument[] List of arguments
 ---@field handler? fun(req: PromptRequest, res: PromptResponse): nil | table

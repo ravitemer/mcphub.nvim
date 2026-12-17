@@ -5,7 +5,14 @@ local uv = vim.uv or vim.loop
 -- Tool to execute Lua code using nvim_exec2
 mcphub.add_tool("neovim", {
     name = "execute_lua",
+    title = "Execute Neovim Lua",
     description = [[Execute Lua code in Neovim using nvim_exec2 with lua heredoc.]],
+    annotations = {
+        readOnlyHint = false,
+        destructiveHint = true,
+        idempotentHint = false,
+        openWorldHint = false,
+    },
     inputSchema = {
         type = "object",
         properties = {
@@ -66,6 +73,7 @@ String Formatting Guide:
 -- Tool to execute shell commands using jobstart
 mcphub.add_tool("neovim", {
     name = "execute_command",
+    title = "Run Shell Command",
     description = [[Execute a shell command using vim.fn.jobstart and return the result.
     
 Command Execution Guide:
@@ -88,6 +96,12 @@ Command Execution Guide:
             },
         },
         required = { "command", "cwd" },
+    },
+    annotations = {
+        readOnlyHint = false,
+        destructiveHint = true,
+        idempotentHint = false,
+        openWorldHint = true,
     },
     handler = function(req, res)
         local command = req.params.command

@@ -8,5 +8,6 @@ mcphub.add_server("neovim", {
 
 require("mcphub.native.neovim.terminal") -- Terminal and shell commands
 require("mcphub.native.neovim.files") -- File system operations
-require("mcphub.native.neovim.lsp")
+require("mcphub.native.neovim.editor") -- Live Neovim editor state, buffers, navigation
+require("mcphub.native.neovim.lsp") -- Live LSP diagnostics and code intelligence
 require("mcphub.native.neovim.prompts")

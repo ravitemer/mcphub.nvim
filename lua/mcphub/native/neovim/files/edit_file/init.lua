@@ -3,6 +3,13 @@ local State = require("mcphub.state")
 ---@type MCPTool
 local edit_file_tool = {
     name = "edit_file",
+    title = "Edit File Interactively",
+    annotations = {
+        readOnlyHint = false,
+        destructiveHint = false,
+        idempotentHint = false,
+        openWorldHint = false,
+    },
     description = [[Replace multiple sections in a file using SEARCH/REPLACE blocks that define exact changes to specific parts of the file. This tool starts an interactive edit session in Neovim. The user might accept some changes, reject some or add new text during the edit session. Once the edit session completes the result will include useful information like diff and feedback which you MUST take into account for SUBSEQUENT conversation: 
 1. A diff comparing the file before and after the edit session. The diff might be a result of a combination of:
    - Changes from successfully applied SEARCH/REPLACE blocks

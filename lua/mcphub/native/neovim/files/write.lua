@@ -30,7 +30,14 @@ end
 ---@type MCPTool
 return {
     name = "write_file",
+    title = "Write File Interactively",
     description = "Write content to a file",
+    annotations = {
+        readOnlyHint = false,
+        destructiveHint = true,
+        idempotentHint = true,
+        openWorldHint = false,
+    },
     inputSchema = {
         type = "object",
         properties = {

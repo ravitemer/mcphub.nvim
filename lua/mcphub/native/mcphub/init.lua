@@ -10,6 +10,7 @@ require("mcphub.native.mcphub.guide")
 
 mcphub.add_prompt("mcphub", {
     name = "create_native_server",
+    title = "Create Native Lua MCP Server",
     description = "Create a native MCP server for mcphub.nvim",
     arguments = {
         {

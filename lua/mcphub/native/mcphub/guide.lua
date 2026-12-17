@@ -3,7 +3,14 @@ local prompt_utils = require("mcphub.utils.prompt")
 
 mcphub.add_tool("mcphub", {
     name = "get_current_servers",
+    title = "List MCPHub Servers",
     description = "Get the current state of all MCP servers (connected and disabled). This is useful when you need to know what servers are currently available, especially when restoring chat from history or when server state may have changed.",
+    annotations = {
+        readOnlyHint = true,
+        destructiveHint = false,
+        idempotentHint = true,
+        openWorldHint = false,
+    },
     inputSchema = {
         type = "object",
         properties = {
@@ -64,7 +71,14 @@ mcphub.add_tool("mcphub", {
 
 mcphub.add_tool("mcphub", {
     name = "toggle_mcp_server",
+    title = "Start or Stop MCP Server",
     description = "Start or stop an MCP server. You can only start a server from one of the disabled servers.",
+    annotations = {
+        readOnlyHint = false,
+        destructiveHint = false,
+        idempotentHint = true,
+        openWorldHint = false,
+    },
     inputSchema = {
         type = "object",
         properties = {
