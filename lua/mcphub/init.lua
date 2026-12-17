@@ -42,6 +42,42 @@ function M.ensure_started()
     return hub
 end
 
+---Start the per-Neovim private IPC MCP bridge (idempotent).
+---@param opts? table
+---@return string|nil pipe_path
+---@return string|nil error
+function M.start_bridge(opts)
+    return require("mcphub.bridge").start(opts)
+end
+
+---Stop the per-Neovim private IPC MCP bridge and clean up its socket.
+function M.stop_bridge()
+    require("mcphub.bridge").stop()
+end
+
+---Get live status of the per-Neovim private IPC MCP bridge.
+---@return table
+function M.get_bridge_status()
+    return require("mcphub.bridge").status()
+end
+
+---Return an ACP `mcpServers` stdio entry pointing at this Neovim's live MCP bridge.
+---Starts the bridge automatically on demand.
+---@param opts? table
+---@return { name: string, command: string, args: string[], env: table[] }|nil entry
+---@return string|nil error
+function M.acp_server(opts)
+    return require("mcphub.bridge").acp_server(opts)
+end
+
+---Return a standard MCP stdio client entry (`{ command, args }`) pointing at this Neovim's live MCP bridge.
+---@param opts? table
+---@return { command: string, args: string[] }|nil entry
+---@return string|nil error
+function M.bridge_client_entry(opts)
+    return require("mcphub.bridge").client_entry(opts)
+end
+
 ---Get the current state of the MCPHub
 ---@return MCPHub.State
 function M.get_state()
@@ -111,6 +147,10 @@ function M.setup(opts)
 
         -- Setup Extensions
         require("mcphub.extensions").setup(config.extensions)
+        -- Start private Neovim MCP bridge if explicitly opted into eager startup
+        if config.bridge and config.bridge.enabled == true then
+            require("mcphub.bridge").start(config.bridge)
+        end
         -- Start hub unless deferred via `auto_start = false`
         if config.auto_start ~= false then
             hub:start()
@@ -153,6 +193,7 @@ function M.setup(opts)
     vim.api.nvim_create_autocmd("VimLeavePre", {
         group = group,
         callback = function()
+            pcall(require("mcphub.bridge").stop)
             if State.hub_instance then
                 State.hub_instance:stop()
             end

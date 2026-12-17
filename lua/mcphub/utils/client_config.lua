@@ -75,11 +75,21 @@ function M.sse_entry(config, port)
     return entry
 end
 
-local function format_stdio_preview(entry)
+--- Build a standard MCP stdio entry for connecting an external/ACP CLI directly to this Neovim's
+--- live MCP bridge (exposes Native Lua servers + active MCPHub servers without exposing vim.v.servername).
+---@param opts? table
+---@return { command: string, args: string[] }|nil entry
+---@return string|nil error
+function M.bridge_entry(opts)
+    return require("mcphub.bridge").client_entry(opts)
+end
+
+local function format_stdio_preview(entry, server_key)
+    server_key = server_key or "Hub"
     local preview = {
         "{",
         '  "mcpServers": {',
-        '    "Hub": {',
+        "    " .. vim.json.encode(server_key) .. ": {",
         '      "command": ' .. vim.json.encode(entry.command) .. ",",
         '      "args": [',
     }
@@ -113,21 +123,42 @@ end
 function M.show()
     local state = require("mcphub.state")
     local hub = state.hub_instance
-    if not hub or not hub:is_ready() then
-        return vim.notify("Connect MCPHub before exporting settings.", vim.log.levels.WARN)
+    local hub_ready = hub ~= nil and hub:is_ready()
+
+    local entry, reason
+    local http_cfg
+    if hub_ready then
+        entry, reason = M.entry(state.config, hub.port)
+        http_cfg = M.http_entry(state.config, hub.port)
+    else
+        reason = "Connect MCPHub to export hub settings, or press 3 for the live Neovim Bridge."
+        http_cfg = M.http_entry(state.config or {}, (state.config and state.config.port) or 37373)
     end
-    local entry, reason = M.entry(state.config, hub.port)
-    local http_cfg = M.http_entry(state.config, hub.port)
-    local allow_http_only = not entry
+
+    local bridge_cfg, bridge_err = M.bridge_entry()
+    local allow_http_only = hub_ready
+        and not entry
         and state.config.server_url
         and not state.config.remote_client_auth_file
         and state.config.server_url:match("^https://[^/]+/?$") ~= nil
-    if not entry and not allow_http_only then
+
+    if not hub_ready and not bridge_cfg then
+        return vim.notify("Connect MCPHub before exporting settings.", vim.log.levels.WARN)
+    end
+    if hub_ready and not entry and not allow_http_only and not bridge_cfg then
         return vim.notify(reason, vim.log.levels.WARN)
     end
+
     local stdio_preview, stdio_json
     if entry then
-        stdio_preview, stdio_json = format_stdio_preview(entry)
+        stdio_preview, stdio_json = format_stdio_preview(entry, "Hub")
+    elseif not hub_ready then
+        stdio_preview = {
+            "// Hub is not connected yet.",
+            "// Run :MCPHub to connect, or press 3 for the live Neovim Bridge",
+            "// (Native Lua tools work even without a running mcp-hub daemon).",
+        }
+        stdio_json = nil
     else
         stdio_preview = {
             "// Set remote_client_auth_file in require('mcphub').setup({...})",
@@ -137,6 +168,15 @@ function M.show()
         stdio_json = nil
     end
     local http_preview, http_json = format_sse_preview(http_cfg)
+    local bridge_preview, bridge_json
+    if bridge_cfg then
+        bridge_preview, bridge_json = format_stdio_preview(bridge_cfg, "mcphub")
+    else
+        bridge_preview = {
+            "// Neovim MCP bridge unavailable: " .. tostring(bridge_err or "unknown error"),
+        }
+        bridge_json = nil
+    end
 
     local stdio_hint = (entry and entry.command == "mcp-hub") and "The client needs mcp-hub on its PATH."
         or "Keep the bundled plugin installed on this machine."
@@ -147,13 +187,13 @@ function M.show()
     local tabs = {
         {
             id = "stdio",
-            label = "1 Stdio Bridge (Local / Remote)",
+            label = "1 Stdio Bridge",
             json = stdio_json,
             preview = stdio_preview,
             notes = not entry
                     and {
                         reason or "Set a separate remote_client_auth_file to export a remote stdio bridge entry.",
-                        "Press <Tab> or 2 to view the Direct HTTP configuration for Codex / VS Code / Cursor.",
+                        "Press <Tab>, 2, or 3 to view Direct HTTP or the live Neovim Bridge.",
                     }
                 or (
                     state.config.server_url
@@ -173,7 +213,7 @@ function M.show()
         },
         {
             id = "http",
-            label = "2 Direct HTTP (Streamable HTTP / Remote)",
+            label = "2 Direct HTTP",
             json = http_json,
             preview = http_preview,
             notes = http_cfg.is_remote
@@ -184,20 +224,32 @@ function M.show()
                         "See :help mcphub.nvim-configuration for HTTPS gateway requirements (/mcp and /messages).",
                     }
                 or {
-                    "For a remote VM or another machine: keep mcp-hub bound to 127.0.0.1:"
-                        .. tostring(hub.port)
-                        .. " behind an HTTPS",
+                    "For a remote VM or another machine: keep mcp-hub bound to 127.0.0.1:" .. tostring(
+                        http_cfg.local_port
+                    ) .. " behind an HTTPS",
                     "reverse proxy (Caddy/Nginx) that authenticates clients and injects <port>.mcp.header.",
                     "Point Streamable HTTP clients at https://<your-host>/mcp (legacy SSE clients can set type 'sse').",
                     "Same-machine direct HTTP needs the rotating token in ~/.local/state/mcp-hub/auth/" .. tostring(
-                        hub.port
+                        http_cfg.local_port
                     ) .. ".mcp.header",
                     "(which changes on restart — use Tab 1 Stdio Bridge locally to avoid updating tokens).",
                 },
         },
+        {
+            id = "neovim_bridge",
+            label = "3 Neovim Bridge (ACP / Native)",
+            json = bridge_json,
+            preview = bridge_preview,
+            notes = {
+                "Connects ACP agents (Codex, Claude Code, Gemini CLI, OpenCode) or terminal CLIs directly to",
+                "THIS Neovim session: exposes Native Lua servers (LSP, buffers, edit_file, custom) + active hub servers.",
+                "Uses a private 0600 IPC pipe (never exposes vim.v.servername) and follows workspace switches live.",
+                "In CodeCompanion v20, ACP adapters auto-attach via extensions.mcphub, or pass require('mcphub').acp_server().",
+            },
+        },
     }
 
-    local active_tab = entry and 1 or 2
+    local active_tab = entry and 1 or (allow_http_only and 2 or 3)
     local width = math.min(96, math.max(52, vim.o.columns - 4))
     local max_height = math.floor(vim.o.lines * 0.82)
     local height = math.min(math.max(18, 22), max_height)
@@ -230,7 +282,7 @@ function M.show()
             { " • ", Text.highlights.seamless_border },
             { " N Yank ", Text.highlights.button_inactive },
             { " • ", Text.highlights.seamless_border },
-            { " <Tab>/1/2 Switch ", Text.highlights.button_inactive },
+            { " <Tab>/1/2/3 Switch ", Text.highlights.button_inactive },
             { " • ", Text.highlights.seamless_border },
             { " C Close ", Text.highlights.button_inactive },
         },
@@ -385,6 +437,9 @@ function M.show()
         end,
         ["2"] = function()
             set_tab(2)
+        end,
+        ["3"] = function()
+            set_tab(3)
         end,
         ["c"] = close,
         ["C"] = close,

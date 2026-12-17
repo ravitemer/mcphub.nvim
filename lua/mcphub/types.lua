@@ -137,3 +137,13 @@
 ---@field shutdownDelay number? -- Optional delay before the workspace is shut down after inactivity
 ---@field state "active" | "shutting_down" -- Current state of the workspace
 ---@field activeConnections number -- Number of active connections to the workspace
+
+---@class MCPHub.BridgeConfig
+---@field enabled? boolean Start the private Neovim MCP bridge on setup() (also auto-starts on demand via acp_server())
+---@field preset? "acp" | "full" Tool exposure preset ("acp" hides redundant shell/disk tools; "full" exposes all enabled tools)
+---@field servers? "all" | "native" | string[] Which servers to expose through the Neovim MCP bridge
+---@field exclude_servers? string[] Server names to hide from bridge clients
+---@field include_tools? string[] Optional glob allowlist matched against "<server>__<tool>" or "<tool>"
+---@field exclude_tools? string[] Optional glob denylist matched against "<server>__<tool>" or "<tool>"
+---@field approval? "delegate" | "mcphub" Approval strategy for bridge tool calls
+---@field startup_wait_ms? number Max ms to wait on first list call if the hub is currently starting

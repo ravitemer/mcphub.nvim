@@ -107,6 +107,17 @@ local defaults = {
         --- @type fun(): number | nil
         get_port = nil,
     },
+    ---@type MCPHub.BridgeConfig
+    bridge = {
+        enabled = false, -- Start private Neovim MCP bridge on setup(); also auto-starts on demand via acp_server()
+        preset = "acp", -- "acp" (live editor/LSP/edit_file + external servers; hides redundant disk/shell tools) | "full"
+        servers = "all", -- "all" (native + external) | "native" | string[] (server allowlist)
+        exclude_servers = {}, -- Optional list of server names to hide from bridge clients
+        include_tools = nil, -- Optional glob allowlist matched against "<server>__<tool>" or "<tool>"
+        exclude_tools = {}, -- Optional glob denylist (e.g., { "neovim__edit_file" })
+        approval = "delegate", -- "delegate" (let ACP/CLI client confirm; keep edit_file interactive) | "mcphub"
+        startup_wait_ms = 2500, -- Max ms to wait on first list call while hub is still starting
+    },
     on_ready = function() end,
     ---@param msg string
     on_error = function(msg) end,
@@ -124,6 +135,6 @@ return setmetatable(M, {
         if key == "setup" then
             return M.setup
         end
-        return rawget(M.config or defaults, key)
+        return rawget(rawget(M, "config") or defaults, key)
     end,
 })

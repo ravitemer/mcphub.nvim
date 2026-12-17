@@ -108,6 +108,19 @@ function M.check()
         info("No active hub to check.")
     end
 
+    local bridge_status = require("mcphub.bridge").status()
+    if bridge_status.running then
+        ok(
+            fmt(
+                "Neovim MCP bridge listening (%s, %d client(s))",
+                tostring(bridge_status.pipe_path),
+                bridge_status.clients or 0
+            )
+        )
+    else
+        info("Neovim MCP bridge on standby (starts automatically for ACP adapters or :MCPHubClientConfig Tab 3).")
+    end
+
     if #M.deps > 0 then
         start("Plugin Dependencies:")
         for _, plugin in ipairs(M.deps) do

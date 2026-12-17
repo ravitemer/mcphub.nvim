@@ -150,6 +150,7 @@ T["client_config.show switches between Stdio Bridge and Direct HTTP tabs and yan
         eq(parsed.mcpServers.Hub.headers.Authorization, "Bearer <gateway-client-token>")
     end)
     state.config, state.hub_instance = orig_cfg, orig_hub
+    require("mcphub.bridge").stop()
     assert(ok, err)
 end
 

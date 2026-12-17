@@ -15,6 +15,7 @@ function M.setup(opts)
         make_vars = true,
         make_slash_commands = true,
         show_result_in_chat = true,
+        acp = true,
     }, opts or {})
     local ok, cc_config = pcall(require, "codecompanion.config")
     if not ok then
@@ -38,6 +39,9 @@ function M.setup(opts)
 
     --- Make MCP prompts into slash commands
     require("mcphub.extensions.codecompanion.slash_commands").setup(opts)
+
+    --- Wire ACP adapters (codex, claude_code, gemini_cli, etc.) to the Neovim MCP bridge
+    require("mcphub.extensions.codecompanion.acp").setup(opts.acp)
 
     --- Start deferred hubs (`auto_start = false`) when the first CodeCompanion chat opens
     local group = vim.api.nvim_create_augroup("mcphub_codecompanion_autostart", { clear = true })
