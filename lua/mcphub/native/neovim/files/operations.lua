@@ -96,11 +96,7 @@ local file_tools = {
                     items = {
                         type = "string",
                     },
-                    description = "Array of file paths to read",
-                    examples = {
-                        "file1.txt",
-                        "/home/path/to/file2.txt",
-                    },
+                    description = 'Array of file paths to read (e.g. ["file1.txt", "/path/to/file2.txt"])',
                 },
             },
             required = { "paths" },

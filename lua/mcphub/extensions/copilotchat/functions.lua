@@ -160,7 +160,7 @@ function M.register(opts)
                         _mcphub = true,
                         group = safe_server_name,
                         description = tool.description or "No description provided",
-                        schema = tool.inputSchema,
+                        schema = shared.sanitize_tool_schema(tool.inputSchema),
                         resolve = function(input)
                             -- Handle auto-approval
                             local params = shared.parse_params({

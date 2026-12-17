@@ -401,4 +401,77 @@ T["copilotchat.functions enforces single-underscore naming, 64-char limit, prefi
     assert(ok, err)
 end
 
+T["shared.sanitize_tool_schema strips non-portable schema keywords without mutating input"] = function()
+    local shared = require("mcphub.extensions.shared")
+    local orig = {
+        ["$schema"] = "http://json-schema.org/draft-07/schema#",
+        type = "object",
+        properties = {
+            cmd = {
+                type = "string",
+                description = "Command",
+                examples = { "ls -la" },
+                deprecated = false,
+            },
+            mode = {
+                type = "string",
+                const = "fast",
+            },
+            items_list = {
+                type = "array",
+                items = {
+                    type = "string",
+                    examples = { "a", "b" },
+                },
+            },
+        },
+        required = { "cmd" },
+    }
+    local clean = shared.sanitize_tool_schema(orig)
+    -- Original table is untouched (backwards compatible)
+    assert(orig.properties.cmd.examples ~= nil)
+    assert(orig["$schema"] ~= nil)
+    -- Sanitized copy strips unsupported keywords and normalizes const -> enum
+    eq(clean["$schema"], nil)
+    eq(clean.properties.cmd.examples, nil)
+    eq(clean.properties.cmd.deprecated, nil)
+    eq(clean.properties.cmd.description, "Command")
+    eq(clean.properties.mode.const, nil)
+    eq(clean.properties.mode.enum, { "fast" })
+    eq(clean.properties.items_list.items.examples, nil)
+    eq(clean.required, { "cmd" })
+end
+
+T["builtin native server schemas omit examples and non-portable JSON Schema metadata"] = function()
+    local native = require("mcphub.native")
+    local State = require("mcphub.state")
+    native.setup()
+    local forbidden = { "examples", "$schema", "$id", "$comment" }
+    local function assert_clean(node, path)
+        if type(node) ~= "table" then
+            return
+        end
+        for _, key in ipairs(forbidden) do
+            assert(node[key] == nil, "Found forbidden schema key '" .. key .. "' at " .. path)
+        end
+        for k, v in pairs(node) do
+            if type(v) == "table" then
+                assert_clean(v, path .. "." .. tostring(k))
+            end
+        end
+    end
+
+    local servers = State.server_state.native_servers
+    assert(#servers >= 2, "expected built-in native servers (neovim, mcphub)")
+    local checked_tools = 0
+    for _, server in ipairs(servers) do
+        local tools = server.capabilities and server.capabilities.tools or {}
+        for _, tool in ipairs(tools) do
+            checked_tools = checked_tools + 1
+            assert_clean(tool.inputSchema, server.name .. "." .. tool.name)
+        end
+    end
+    assert(checked_tools >= 10, "expected >= 10 built-in native tools checked")
+end
+
 return T

@@ -32,28 +32,6 @@ String Formatting Guide:
    - Prefer '..' over string.format()
    - Example: print('Count: ' .. vim.api.nvim_buf_line_count(0))
           ]],
-                examples = {
-                    -- Simple multiline code
-                    "local bufnr = vim.api.nvim_get_current_buf()\nprint('Current buffer:', bufnr)",
-
-                    -- Output with newlines
-                    "print('Buffer Info:\\nNumber: ' .. vim.api.nvim_get_current_buf())",
-
-                    -- Complex info with proper formatting
-                    [[local bufnr = vim.api.nvim_get_current_buf()
-local name = vim.api.nvim_buf_get_name(bufnr)
-local ft = vim.bo[bufnr].filetype
-local lines = vim.api.nvim_buf_line_count(bufnr)
-print('Buffer Info:\\nBuffer Number: ' .. bufnr .. '\\nFile Name: ' .. name .. '\\nFiletype: ' .. ft .. '\\nTotal Lines: ' .. lines)]],
-
-                    -- Using vim.print for complex data
-                    [[local info = {
-  buffer = vim.api.nvim_get_current_buf(),
-  name = vim.api.nvim_buf_get_name(0),
-  lines = vim.api.nvim_buf_line_count(0)
-}
-vim.print(info)]],
-                },
             },
         },
         required = { "code" },
@@ -101,8 +79,7 @@ Command Execution Guide:
         properties = {
             command = {
                 type = "string",
-                description = "Shell command to execute",
-                examples = { [["ls -la"]] },
+                description = 'Shell command to execute (e.g. "ls -la")',
             },
             cwd = {
                 type = "string",

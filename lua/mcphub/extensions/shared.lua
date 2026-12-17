@@ -351,4 +351,60 @@ function M.handle_auto_approval_decision(parsed_params)
     return status
 end
 
+local UNSUPPORTED_LLM_SCHEMA_KEYS = {
+    ["examples"] = true,
+    ["$schema"] = true,
+    ["$id"] = true,
+    ["$comment"] = true,
+    ["readOnly"] = true,
+    ["writeOnly"] = true,
+    ["deprecated"] = true,
+}
+
+local function sanitize_schema_node(node)
+    if type(node) ~= "table" then
+        return node
+    end
+    for key in pairs(UNSUPPORTED_LLM_SCHEMA_KEYS) do
+        node[key] = nil
+    end
+    if node.const ~= nil then
+        if node.enum == nil then
+            node.enum = { node.const }
+        end
+        node.const = nil
+    end
+    if type(node.properties) == "table" then
+        if node.type == nil then
+            node.type = "object"
+        end
+        for _, prop in pairs(node.properties) do
+            sanitize_schema_node(prop)
+        end
+    end
+    if type(node.items) == "table" then
+        sanitize_schema_node(node.items)
+    end
+    for _, combinator in ipairs({ "anyOf", "oneOf", "allOf" }) do
+        if type(node[combinator]) == "table" then
+            for _, branch in ipairs(node[combinator]) do
+                sanitize_schema_node(branch)
+            end
+        end
+    end
+    return node
+end
+
+--- Deep-copy and sanitize an MCP tool `inputSchema` so strict LLM validators
+--- (e.g., Gemini, OpenAI, Anthropic) accept both built-in and custom user tools
+--- without mutating the original schema table.
+---@param schema table|nil
+---@return table|nil
+function M.sanitize_tool_schema(schema)
+    if type(schema) ~= "table" then
+        return schema
+    end
+    return sanitize_schema_node(vim.deepcopy(schema))
+end
+
 return M

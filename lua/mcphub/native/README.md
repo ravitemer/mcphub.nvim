@@ -96,8 +96,7 @@ mcphub.add_tool("weather", {
         properties = {
             city = {
                 type = "string",
-                description = "City name",
-                examples = ["London", "New York"],
+                description = 'City name (e.g. "London", "New York")',
             },
         },
     },

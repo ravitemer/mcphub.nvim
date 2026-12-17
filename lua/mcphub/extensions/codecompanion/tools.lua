@@ -1,5 +1,6 @@
 local M = {}
 local core = require("mcphub.extensions.codecompanion.core")
+local shared = require("mcphub.extensions.shared")
 
 local mcphub = require("mcphub")
 
@@ -328,7 +329,7 @@ function M.register(opts)
                                 ["function"] = {
                                     name = namespaced_tool_name,
                                     description = tool.description,
-                                    parameters = tool.inputSchema,
+                                    parameters = shared.sanitize_tool_schema(tool.inputSchema),
                                 },
                             },
                         }),
