@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.1.0] - 2026-12-17
+
+### Added
+
+- **Zero External Plugin Dependencies — Removed `plenary.nvim` (#284, #285)**: Replaced `plenary.curl`, `plenary.job`, `plenary.async`, `plenary.scandir`, and `plenary.path` with zero-dependency Neovim `>= 0.10` built-ins (`vim.system`, `vim.fs`, `vim.uv`, and lightweight `utils/{async,job,http}.lua`), passing HTTP bodies over `stdin` (`--data-binary @-`), preserving bounded SSE streaming memory, and remaining compatible with `CopilotChat.nvim`'s `plenary.async` coroutines.
+- **Lazy Hub Startup (`auto_start = false`) (#253)**: Added `auto_start = true` setup option so setting `auto_start = false` defers spawning `mcp-hub` (and `DirChanged` workspace switches) until `:MCPHub` or a CodeCompanion chat opens.
+- **MCP `2025-06-18` / `2025-11-25` Response & Metadata Support (#242)**: Extended `prompt.parse_tool_response()` to parse `resource_link` content blocks (`output.resource_links` + formatted text for LLM extensions) and `structuredContent` (`output.structured_content` + JSON text fallback when `content` is empty), and rendered optional `title` metadata in the `:MCPHub` capability list.
+- **Allowlist & Glob Tool Filtering (`enabled_tools` / `disabled_tools`)**: Added `utils/tool_filter.lua` matching `mcp-hub 5.1.0`'s exact-name and `*`/`?` glob semantics across chat extensions, `:MCPHub` rendering, smart `t` toggling, and server config validation.
+- **Static OAuth Config Validation & Streamable HTTP `:MCPHubClientConfig` (#273, #255)**: Validated `oauth` fields (`clientId`, `clientSecret`, `scopes`, `redirectUri`, `clientMetadataUrl`) in the config editor, and upgraded `:MCPHubClientConfig` Tab 2 to **Direct Streamable HTTP** (`"type": "streamable-http"` on `/mcp`, while keeping `client_config.sse_entry` for legacy SSE clients).
+
+### Fixed
+
+- **Docs Site Dependencies**: Upgraded VitePress (`^1.6.4`), Mermaid (`^11.12.0`), Vite (`^6.4.6`), esbuild (`^0.25.0`), and KaTeX (`^0.19.1`) in `doc/package.json`, reducing `npm audit` findings in `doc/` from 21 vulnerabilities (45 Dependabot alerts) to `0`.
+
 ## [7.0.1] - 2026-12-17
 
 ### Fixed

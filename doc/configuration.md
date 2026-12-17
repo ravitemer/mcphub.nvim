@@ -142,7 +142,7 @@ require("mcphub").setup({
 })
 ```
 
-Use a trusted certificate and a URL without embedded credentials, query parameters or fragments. Redirects are disabled. External clients need the gateway at the HTTPS origin root. Check `:checkhealth mcphub` after connecting. Neovim needs curl and Plenary. The plugin skips local CLI startup, workspace detection and local server file edits. Manage configuration on the host. You can use tools and start or stop remote servers from the UI. Restart in Neovim reconnects the editor. The operator controls the service lifecycle.
+Use a trusted certificate and a URL without embedded credentials, query parameters or fragments. Redirects are disabled. External clients need the gateway at the HTTPS origin root. Check `:checkhealth mcphub` after connecting. Neovim needs `curl`. The plugin skips local CLI startup, workspace detection and local server file edits. Manage configuration on the host. You can use tools and start or stop remote servers from the UI. Restart in Neovim reconnects the editor. The operator controls the service lifecycle.
 
 ### remote_auth_file
 
@@ -154,9 +154,9 @@ Optional separate file in the same format for the external MCP client role. Use 
 
 ### Gateway requirements
 
-The operator keeps the hub listening on loopback (`127.0.0.1`) behind an authenticated HTTPS gateway (such as Caddy or Nginx). Authorize editor requests for `/api/*` and MCP clients only for `GET /mcp` and `POST /messages`. Reject unexpected origins. Replace incoming credentials with the corresponding current private header on the host (`<port>.header` for editors and `<port>.mcp.header` for clients in the hub's state directory under `mcp-hub/auth`). Set the upstream `Host` to the loopback address and port. Preserve query strings and stream events without buffering. Refresh the upstream credentials on hub restart. Keep secrets out of logs. The gateway is separately administered. Only grant access to people and apps you trust with those capabilities.
+The operator keeps the hub listening on loopback (`127.0.0.1`) behind an authenticated HTTPS gateway (such as Caddy or Nginx). Authorize editor requests for `/api/*` and MCP clients only for `/mcp` (`POST`, `GET`, `DELETE`) and legacy `POST /messages`. Reject unexpected origins. Replace incoming credentials with the corresponding current private header on the host (`<port>.header` for editors and `<port>.mcp.header` for clients in the hub's state directory under `mcp-hub/auth`). Set the upstream `Host` to the loopback address and port. Preserve query strings and stream events without buffering. Refresh the upstream credentials on hub restart. Keep secrets out of logs. The gateway is separately administered. Only grant access to people and apps you trust with those capabilities.
 
-Remote clients on another machine (such as VS Code or Cursor) can connect either via **Direct SSE** (`https://<your-gateway>/mcp` with `Authorization: Bearer <gateway-client-token>`, no local `mcp-hub` install required) or via the **Stdio Bridge** (`mcp-hub --stdio --server-url https://<your-gateway> --auth-file <path>`). Run `:MCPHubClientConfig` and press `<Tab>` to switch between both ready-to-copy snippets.
+Remote clients on another machine (such as Codex CLI, VS Code, or Cursor) can connect either via **Direct Streamable HTTP** (`https://<your-gateway>/mcp` with `Authorization: Bearer <gateway-client-token>`, no local `mcp-hub` install required — legacy SSE clients can also use `"type": "sse"` on the same URL) or via the **Stdio Bridge** (`mcp-hub --stdio --server-url https://<your-gateway> --auth-file <path>`). Run `:MCPHubClientConfig` and press `<Tab>` to switch between both ready-to-copy snippets.
 
 ### shutdown_delay
 

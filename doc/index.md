@@ -59,7 +59,7 @@ Like any MCP client, MCP Hub requires a configuration file to define the MCP ser
 ### Connect another MCP client
 
 1. Open `:MCPHub` and confirm that the expected servers are running.
-2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON for the current hub. Use **`<Tab>`** (or `1` / `2`, `h` / `l`) to switch between **Stdio Bridge** (recommended for local clients) and **Direct SSE** (for remote VMs or clients like VS Code / Cursor without a local `mcp-hub` install). Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying.
+2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON for the current hub. Use **`<Tab>`** (or `1` / `2`, `h` / `l`) to switch between **Stdio Bridge** (recommended for local clients) and **Direct HTTP** (Streamable HTTP for remote VMs or clients like Codex CLI / VS Code / Cursor without a local `mcp-hub` install). Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying.
 3. Replace any old unauthenticated `http://localhost:37373/mcp` entry in your app. Keep other servers. Adapt the outer `mcpServers` key if your app uses a different format (e.g., `"servers"` in VS Code `mcp.json`). Reconnect the app.
 
 **Local clients (Stdio Bridge — Tab 1):**
@@ -75,15 +75,15 @@ Like any MCP client, MCP Hub requires a configuration file to define the MCP ser
 }
 ```
 
-**Remote VM / VS Code / Cursor without local `mcp-hub` (Direct SSE — Tab 2):**
+**Remote VM / Codex / VS Code / Cursor without local `mcp-hub` (Direct HTTP — Tab 2):**
 
-When `mcp-hub` runs on a remote VM behind an authenticating HTTPS reverse proxy (Caddy/Nginx) that forwards `GET /mcp` and `POST /messages` to `127.0.0.1:<port>` with the host's `<port>.mcp.header`, clients that support custom headers can connect directly:
+When `mcp-hub` runs on a remote VM behind an authenticating HTTPS reverse proxy (Caddy/Nginx) that forwards `/mcp` (`POST`, `GET`, `DELETE`) and legacy `POST /messages` to `127.0.0.1:<port>` with the host's `<port>.mcp.header`, clients that support custom headers can connect directly (legacy SSE clients can set `"type": "sse"` on the same `/mcp` URL):
 
 ```json
 {
   "mcpServers": {
     "Hub": {
-      "type": "sse",
+      "type": "streamable-http",
       "url": "https://hub.example/mcp",
       "headers": {
         "Authorization": "Bearer <gateway-client-token>"
