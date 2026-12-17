@@ -1,7 +1,7 @@
 -- Also loaded directly by bundled_build.lua before the plugin is on runtimepath.
 local M = {
-    PLUGIN_VERSION = "7.0.1",
-    REQUIRED_NODE_VERSION = { major = 5, minor = 0, patch = 0 },
+    PLUGIN_VERSION = "7.1.0",
+    REQUIRED_NODE_VERSION = { major = 5, minor = 1, patch = 0 },
 }
 
 local required = M.REQUIRED_NODE_VERSION
