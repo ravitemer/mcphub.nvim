@@ -213,13 +213,13 @@ function M.render_cap_section(items, title, server_name, line_type, current_line
         Text.pad_line(NuiLine():append(" " .. icons[line_type] .. " " .. title .. ": ", Text.highlights.muted), nil, 4)
     )
 
-    local disabled_tools = server_config.disabled_tools or {}
+    local tool_filter = require("mcphub.utils.tool_filter")
     if line_type == "tool" then
         -- For tools, sort by name and move disabled ones to end
         local sorted_items = vim.deepcopy(items)
         table.sort(sorted_items, function(a, b)
-            local a_disabled = vim.tbl_contains(disabled_tools, a.name)
-            local b_disabled = vim.tbl_contains(disabled_tools, b.name)
+            local a_disabled = not tool_filter.is_tool_allowed(a.name, server_config)
+            local b_disabled = not tool_filter.is_tool_allowed(b.name, server_config)
             if a_disabled ~= b_disabled then
                 return not a_disabled
             end
@@ -232,7 +232,7 @@ function M.render_cap_section(items, title, server_name, line_type, current_line
         local name = item.name or item.uri or item.uriTemplate or "NO NAME"
         local is_disabled = false
         if line_type == "tool" then
-            is_disabled = vim.tbl_contains(disabled_tools, item.name)
+            is_disabled = not tool_filter.is_tool_allowed(item.name, server_config)
         elseif line_type == "resource" then
             is_disabled = vim.tbl_contains(server_config.disabled_resources or {}, item.uri)
         elseif line_type == "resourceTemplate" then
@@ -246,6 +246,9 @@ function M.render_cap_section(items, title, server_name, line_type, current_line
             line:append(Text.icons.circle .. " ", Text.highlights.muted):append(name, Text.highlights.muted)
         else
             line:append(Text.icons.arrowRight .. " ", Text.highlights.muted):append(name, Text.highlights.info)
+        end
+        if type(item.title) == "string" and item.title ~= "" and item.title ~= name then
+            line:append(" (" .. item.title .. ")", Text.highlights.muted)
         end
 
         if item.mimeType then

@@ -34,9 +34,19 @@
 ---@field text string
 ---@field disabled? string
 
+---@class MCPServerOAuthConfig
+---@field clientId? string Pre-registered OAuth client ID (skips dynamic client registration)
+---@field clientSecret? string Optional pre-registered OAuth client secret
+---@field scopes? string|string[] Requested OAuth scopes
+---@field scope? string Alias for scopes
+---@field redirectUri? string Custom OAuth redirect URI (e.g. http://127.0.0.1:3118/callback)
+---@field clientMetadataUrl? string HTTPS URL to an OAuth Client ID Metadata Document (MCP 2025-11-25)
+---@field tokenEndpointAuthMethod? "none"|"client_secret_basic"|"client_secret_post"|"private_key_jwt"
+
 ---@class CustomMCPServerConfig
 ---@field disabled? boolean
----@field disabled_tools? string[]
+---@field disabled_tools? string[] Denylist of tool names or `*`/`?` glob patterns
+---@field enabled_tools? string[] Allowlist of tool names or `*`/`?` glob patterns
 ---@field disabled_prompts? string[]
 ---@field disabled_resources? string[]
 ---@field disabled_resourceTemplates? string[]
@@ -50,6 +60,7 @@
 ---@field cwd? string
 ---@field headers? table<string,string>
 ---@field url? string
+---@field oauth? MCPServerOAuthConfig
 
 ---@class NativeMCPServerConfig : CustomMCPServerConfig
 
@@ -78,6 +89,8 @@
 ---@field images table[]
 ---@field blobs table[]
 ---@field audios table[]
+---@field resource_links? table[]
+---@field structured_content? any
 ---@field error? string
 
 ---@class EnhancedMCPPrompt : MCPPrompt

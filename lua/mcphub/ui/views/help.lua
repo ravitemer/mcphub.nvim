@@ -112,14 +112,14 @@ end
 local OVERVIEW_CONTENT = [[
 # MCPHub Quick Reference
 
-MCPHub pairs **mcphub.nvim 7.0.0** with **mcp-hub 5.0.0** to manage, test, and share Model Context Protocol (MCP) servers inside Neovim and with external clients.
+MCPHub pairs **mcphub.nvim 7.1.0** with **mcp-hub 5.1.0** to manage, test, and share Model Context Protocol (MCP) servers inside Neovim and with external clients.
 
 > Press `<Tab>` / `<S-Tab>`, `h` / `l`, or `1`–`5` to switch Help tabs. Run `:help mcphub.nvim` for full vimdoc.
 
 ## Commands
 
 - `:MCPHub` — Open or toggle the interactive MCPHub UI
-- `:MCPHubClientConfig` — Copy Stdio Bridge or Direct SSE config for external MCP clients
+- `:MCPHubClientConfig` — Copy Stdio Bridge or Direct Streamable HTTP config for external MCP clients
 - `:MCPHubForgetWorkspace` — Clear a remembered Allow/Deny workspace review decision
 - `:checkhealth mcphub` — Verify install mode (`bundled`/`global`/`custom`), Node >= 22, and auth health
 - `:help mcphub.nvim` — Open built-in vimdoc (`:help mcphub.nvim-workspaces`, `:help mcphub.nvim-configuration`)
@@ -209,20 +209,21 @@ Run `:MCPHubClientConfig` at any time to open the 2-tab client configuration pop
 - Uses `mcp-hub --stdio` pointing at your local hub's rotating `<port>.mcp.header` file (`0600`).
 - Because the bridge reads the header file dynamically, restarting Neovim or the hub never requires re-copying tokens.
 
-## 2. Remote VM / VS Code — Direct SSE (No Local `mcp-hub`)
+## 2. Remote VM / Codex / VS Code — Direct HTTP (No Local `mcp-hub`)
 
-- When `mcp-hub` runs on a **remote VM or server** and you want another client (like VS Code on your laptop) to connect without installing `mcp-hub` locally, use **Tab 2: Direct SSE** in `:MCPHubClientConfig`.
+- When `mcp-hub` runs on a **remote VM or server** and you want another client (like Codex CLI, VS Code, or Cursor) to connect without installing `mcp-hub` locally, use **Tab 2: Direct HTTP** in `:MCPHubClientConfig`.
+- `/mcp` natively speaks **MCP Streamable HTTP** (`POST`/`GET`/`DELETE /mcp`) and remains backwards-compatible with legacy **SSE** (`GET /mcp` + `POST /messages`).
 - Put `mcp-hub` on `127.0.0.1` behind a TLS reverse proxy (such as Caddy or Nginx) that:
   - Terminates HTTPS and rejects untrusted browser `Origin` headers
   - Protects `/api/*` with your editor management token
-  - Protects `/mcp` and `/messages` with a separate MCP client bearer token
+  - Protects `/mcp` (and legacy `/messages`) with a separate MCP client bearer token
 - Never bind `mcp-hub` directly to `0.0.0.0` or expose an unauthenticated port on the network.
 
 ```json
 {
   "mcpServers": {
     "mcphub": {
-      "type": "sse",
+      "type": "streamable-http",
       "url": "https://your-gateway.example/mcp",
       "headers": {
         "Authorization": "Bearer <gateway-client-token>"

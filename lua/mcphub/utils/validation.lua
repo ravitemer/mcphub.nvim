@@ -170,6 +170,107 @@ function M.validate_server_config(name, config)
                 ),
             }
         end
+
+        if config.oauth ~= nil then
+            if type(config.oauth) ~= "table" or vim.islist(config.oauth) then
+                return {
+                    ok = false,
+                    error = Error(
+                        "VALIDATION",
+                        Error.Types.SETUP.INVALID_CONFIG,
+                        string.format("Server '%s' has invalid oauth config: must be an object", name)
+                    ),
+                }
+            end
+            if
+                config.oauth.clientId ~= nil
+                and (type(config.oauth.clientId) ~= "string" or config.oauth.clientId == "")
+            then
+                return {
+                    ok = false,
+                    error = Error(
+                        "VALIDATION",
+                        Error.Types.SETUP.INVALID_CONFIG,
+                        string.format("Server '%s' oauth.clientId must be a non-empty string", name)
+                    ),
+                }
+            end
+            if config.oauth.clientSecret ~= nil and type(config.oauth.clientSecret) ~= "string" then
+                return {
+                    ok = false,
+                    error = Error(
+                        "VALIDATION",
+                        Error.Types.SETUP.INVALID_CONFIG,
+                        string.format("Server '%s' oauth.clientSecret must be a string", name)
+                    ),
+                }
+            end
+            if config.oauth.scopes ~= nil and type(config.oauth.scopes) ~= "string" then
+                if type(config.oauth.scopes) ~= "table" or not vim.islist(config.oauth.scopes) then
+                    return {
+                        ok = false,
+                        error = Error(
+                            "VALIDATION",
+                            Error.Types.SETUP.INVALID_CONFIG,
+                            string.format("Server '%s' oauth.scopes must be a string or array of strings", name)
+                        ),
+                    }
+                end
+                for _, scope_item in ipairs(config.oauth.scopes) do
+                    if type(scope_item) ~= "string" then
+                        return {
+                            ok = false,
+                            error = Error(
+                                "VALIDATION",
+                                Error.Types.SETUP.INVALID_CONFIG,
+                                string.format("Server '%s' oauth.scopes entries must be strings", name)
+                            ),
+                        }
+                    end
+                end
+            end
+            if config.oauth.redirectUri ~= nil then
+                if
+                    type(config.oauth.redirectUri) ~= "string"
+                    or config.oauth.redirectUri == ""
+                    or (
+                        not config.oauth.redirectUri:find("${", 1, true)
+                        and not config.oauth.redirectUri:match("^https?://[^%s]+$")
+                    )
+                then
+                    return {
+                        ok = false,
+                        error = Error(
+                            "VALIDATION",
+                            Error.Types.SETUP.INVALID_CONFIG,
+                            string.format("Server '%s' oauth.redirectUri must be an http:// or https:// URL", name)
+                        ),
+                    }
+                end
+            end
+            if config.oauth.clientMetadataUrl ~= nil then
+                if
+                    type(config.oauth.clientMetadataUrl) ~= "string"
+                    or config.oauth.clientMetadataUrl == ""
+                    or (
+                        not config.oauth.clientMetadataUrl:find("${", 1, true)
+                        and not config.oauth.clientMetadataUrl:match("^https://[^%s/]+/.+$")
+                    )
+                then
+                    return {
+                        ok = false,
+                        error = Error(
+                            "VALIDATION",
+                            Error.Types.SETUP.INVALID_CONFIG,
+                            string.format(
+                                "Server '%s' oauth.clientMetadataUrl must be an HTTPS URL with a non-root path",
+                                name
+                            )
+                        ),
+                    }
+                end
+            end
+        end
     else
         return {
             ok = false,
@@ -179,6 +280,34 @@ function M.validate_server_config(name, config)
                 string.format("Server '%s' must include either command (for stdio) or url (for sse)", name)
             ),
         }
+    end
+
+    for _, list_field in ipairs({ "disabled_tools", "enabled_tools" }) do
+        local list_val = config[list_field]
+        if list_val ~= nil then
+            if type(list_val) ~= "table" or not vim.islist(list_val) then
+                return {
+                    ok = false,
+                    error = Error(
+                        "VALIDATION",
+                        Error.Types.SETUP.INVALID_CONFIG,
+                        string.format("Server '%s' %s must be an array of strings", name, list_field)
+                    ),
+                }
+            end
+            for _, item in ipairs(list_val) do
+                if type(item) ~= "string" then
+                    return {
+                        ok = false,
+                        error = Error(
+                            "VALIDATION",
+                            Error.Types.SETUP.INVALID_CONFIG,
+                            string.format("Server '%s' %s entries must be strings", name, list_field)
+                        ),
+                    }
+                end
+            end
+        end
     end
 
     return { ok = true }

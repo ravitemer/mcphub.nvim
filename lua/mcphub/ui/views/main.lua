@@ -810,27 +810,58 @@ function MainView:handle_server_toggle()
         local config = type_config[type]
         local capability_id = context.def[config.id_field]
         local disabled_list = vim.deepcopy(server_config[config.config_field] or {})
-        local is_disabled = vim.tbl_contains(disabled_list, capability_id)
+        local is_exact_disabled = vim.tbl_contains(disabled_list, capability_id)
+        local updates = {}
 
-        -- Update disabled list based on desired state
-        if is_disabled then
-            for i, item_id in ipairs(disabled_list) do
-                if item_id == capability_id then
-                    table.remove(disabled_list, i)
-                    break
+        if type == "tool" then
+            local tool_filter = require("mcphub.utils.tool_filter")
+            if is_exact_disabled then
+                for i, item_id in ipairs(disabled_list) do
+                    if item_id == capability_id then
+                        table.remove(disabled_list, i)
+                        break
+                    end
                 end
+                updates[config.config_field] = disabled_list
+            elseif not tool_filter.is_tool_allowed(capability_id, server_config) then
+                -- Tool is currently excluded either by a wildcard in disabled_tools or by enabled_tools allowlist
+                if tool_filter.matches_any(capability_id, server_config.disabled_tools) then
+                    vim.notify(
+                        string.format(
+                            "Tool '%s' is disabled by a wildcard pattern in disabled_tools. Press 'e' to edit servers.json.",
+                            capability_id
+                        ),
+                        vim.log.levels.INFO
+                    )
+                    return
+                end
+                local enabled_list = vim.deepcopy(server_config.enabled_tools or {})
+                table.insert(enabled_list, capability_id)
+                updates.enabled_tools = enabled_list
+            else
+                table.insert(disabled_list, capability_id)
+                updates[config.config_field] = disabled_list
             end
         else
-            table.insert(disabled_list, capability_id)
+            -- Update disabled list based on desired state
+            if is_exact_disabled then
+                for i, item_id in ipairs(disabled_list) do
+                    if item_id == capability_id then
+                        table.remove(disabled_list, i)
+                        break
+                    end
+                end
+            else
+                table.insert(disabled_list, capability_id)
+            end
+            updates[config.config_field] = disabled_list
         end
 
-        -- Update server config with new disabled list
-        local updates = {}
-        updates[config.config_field] = disabled_list
+        -- Update server config with new filter list
         State.hub_instance:update_server_config(server_name, updates)
         State:emit(type .. "_list_changed", {
             server_name = server_name,
-            config_field = config.config_field,
+            config_field = updates.enabled_tools and "enabled_tools" or config.config_field,
             disabled_list = disabled_list,
         })
     elseif type == "customInstructions" and context then

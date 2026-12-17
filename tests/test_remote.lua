@@ -99,21 +99,27 @@ T["remote validation rejects symlinks and bundled client config uses node launch
     end
 end
 
-T["client_config.sse_entry formats remote and local SSE templates without leaking live tokens"] = function()
+T["client_config.http_entry and sse_entry format templates without leaking live tokens"] = function()
     local client_config = require("mcphub.utils.client_config")
+    local remote_http = client_config.http_entry(config, 37373)
+    eq(remote_http.type, "streamable-http")
+    eq(remote_http.url, "https://gateway.example/mcp")
+    eq(remote_http.headers.Authorization, "Bearer <gateway-client-token>")
+    eq(remote_http.is_remote, true)
+
     local remote_sse = client_config.sse_entry(config, 37373)
     eq(remote_sse.type, "sse")
     eq(remote_sse.url, "https://gateway.example/mcp")
     eq(remote_sse.headers.Authorization, "Bearer <gateway-client-token>")
     eq(remote_sse.is_remote, true)
 
-    local local_sse = client_config.sse_entry({}, 37373)
-    eq(local_sse.url, "https://hub.example/mcp")
-    eq(local_sse.headers.Authorization, "Bearer <gateway-client-token>")
-    eq(local_sse.is_remote, false)
+    local local_http = client_config.http_entry({}, 37373)
+    eq(local_http.url, "https://hub.example/mcp")
+    eq(local_http.headers.Authorization, "Bearer <gateway-client-token>")
+    eq(local_http.is_remote, false)
 end
 
-T["client_config.show switches between Stdio Bridge and Direct SSE tabs and yanks active JSON"] = function()
+T["client_config.show switches between Stdio Bridge and Direct HTTP tabs and yanks active JSON"] = function()
     local state = require("mcphub.state")
     local client_config = require("mcphub.utils.client_config")
     local orig_cfg, orig_hub = state.config, state.hub_instance
@@ -130,16 +136,16 @@ T["client_config.show switches between Stdio Bridge and Direct SSE tabs and yank
         local buf = vim.api.nvim_win_get_buf(win)
         local tab1_text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
         assert(tab1_text:find("--stdio", 1, true) ~= nil)
-        assert(tab1_text:find("Direct SSE", 1, true) ~= nil)
+        assert(tab1_text:find("Direct HTTP", 1, true) ~= nil)
 
-        -- Switch to Tab 2 (Direct SSE) via '2' keymap and yank with 'n'
+        -- Switch to Tab 2 (Direct HTTP) via '2' keymap and yank with 'n'
         vim.api.nvim_feedkeys("2n", "x", false)
         vim.wait(100, function()
             return not vim.api.nvim_win_is_valid(win)
         end, 10)
         local yanked = vim.fn.getreg('"')
         local parsed = vim.json.decode(yanked)
-        eq(parsed.mcpServers.Hub.type, "sse")
+        eq(parsed.mcpServers.Hub.type, "streamable-http")
         eq(parsed.mcpServers.Hub.url, "https://hub.example/mcp")
         eq(parsed.mcpServers.Hub.headers.Authorization, "Bearer <gateway-client-token>")
     end)

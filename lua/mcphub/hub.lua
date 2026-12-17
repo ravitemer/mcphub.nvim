@@ -1670,32 +1670,35 @@ end
 ---@return table[] Array of connected servers with disabled tools filtered out
 local function filter_server_capabilities(server)
     local config = config_manager.get_server_config(server) or {}
+    local tool_filter = require("mcphub.utils.tool_filter")
     local filtered_server = vim.deepcopy(server)
 
     if filtered_server.capabilities then
-        -- Common function to filter capabilities
+        -- Common function to filter non-tool capabilities
         local function filter_capabilities(capabilities, disabled_list, id_field)
             return vim.tbl_filter(function(item)
                 return not vim.tbl_contains(disabled_list, item[id_field])
             end, capabilities)
         end
 
-        -- Filter all capability types with their respective config fields
-        local capability_filters = {
-            tools = { list = "disabled_tools", id = "name" },
-            resources = { list = "disabled_resources", id = "uri" },
-            resourceTemplates = { list = "disabled_resourceTemplates", id = "uriTemplate" },
-            prompts = { list = "disabled_prompts", id = "name" },
-        }
-
-        --- Make the properties field in inputSchema will be encoded as a object not array when empty
+        --- Make the properties field in inputSchema encode as an object not array when empty
         if filtered_server.capabilities.tools then
             for _, tool in ipairs(filtered_server.capabilities.tools) do
                 if tool.inputSchema and tool.inputSchema.properties and not next(tool.inputSchema.properties) then
                     tool.inputSchema.properties = vim.empty_dict()
                 end
             end
+            filtered_server.capabilities.tools = vim.tbl_filter(function(tool)
+                return tool_filter.is_tool_allowed(tool.name, config)
+            end, filtered_server.capabilities.tools)
         end
+
+        -- Filter remaining capability types with their respective config fields
+        local capability_filters = {
+            resources = { list = "disabled_resources", id = "uri" },
+            resourceTemplates = { list = "disabled_resourceTemplates", id = "uriTemplate" },
+            prompts = { list = "disabled_prompts", id = "name" },
+        }
 
         for cap_type, filter in pairs(capability_filters) do
             if filtered_server.capabilities[cap_type] then

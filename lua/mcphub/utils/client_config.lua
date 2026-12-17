@@ -44,17 +44,17 @@ function M.entry(config, port)
     return entry
 end
 
---- Build a Direct SSE configuration snippet for remote VM / HTTPS gateway clients
---- (e.g., VS Code or Cursor connecting without a local `mcp-hub` install).
+--- Build a Direct Streamable HTTP configuration snippet for remote VM / HTTPS gateway
+--- clients (e.g., Codex CLI, VS Code, Cursor connecting without a local `mcp-hub` install).
 --- Never embeds live tokens — always uses an explicit placeholder.
 ---@param config table
 ---@param port number|string
----@return { type: string, url: string, headers: table<string, string>, is_remote: boolean }
-function M.sse_entry(config, port)
+---@return { type: string, url: string, headers: table<string, string>, is_remote: boolean, local_port: number|string }
+function M.http_entry(config, port)
     local is_remote = type(config.server_url) == "string" and config.server_url ~= ""
     local base = is_remote and config.server_url:gsub("/+$", "") or "https://hub.example"
     return {
-        type = "sse",
+        type = "streamable-http",
         url = base .. "/mcp",
         headers = {
             Authorization = "Bearer <gateway-client-token>",
@@ -62,6 +62,17 @@ function M.sse_entry(config, port)
         is_remote = is_remote,
         local_port = port,
     }
+end
+
+--- Build a legacy Direct SSE configuration snippet for older clients that only speak SSE.
+--- Never embeds live tokens — always uses an explicit placeholder.
+---@param config table
+---@param port number|string
+---@return { type: string, url: string, headers: table<string, string>, is_remote: boolean, local_port: number|string }
+function M.sse_entry(config, port)
+    local entry = M.http_entry(config, port)
+    entry.type = "sse"
+    return entry
 end
 
 local function format_stdio_preview(entry)
@@ -106,12 +117,12 @@ function M.show()
         return vim.notify("Connect MCPHub before exporting settings.", vim.log.levels.WARN)
     end
     local entry, reason = M.entry(state.config, hub.port)
-    local sse = M.sse_entry(state.config, hub.port)
-    local allow_sse_only = not entry
+    local http_cfg = M.http_entry(state.config, hub.port)
+    local allow_http_only = not entry
         and state.config.server_url
         and not state.config.remote_client_auth_file
         and state.config.server_url:match("^https://[^/]+/?$") ~= nil
-    if not entry and not allow_sse_only then
+    if not entry and not allow_http_only then
         return vim.notify(reason, vim.log.levels.WARN)
     end
     local stdio_preview, stdio_json
@@ -121,11 +132,11 @@ function M.show()
         stdio_preview = {
             "// Set remote_client_auth_file in require('mcphub').setup({...})",
             "// to generate a remote mcp-hub --stdio bridge entry, or use",
-            "// Tab 2 (Direct SSE) for clients like VS Code / Cursor.",
+            "// Tab 2 (Direct HTTP) for clients like Codex / VS Code / Cursor.",
         }
         stdio_json = nil
     end
-    local sse_preview, sse_json = format_sse_preview(sse)
+    local http_preview, http_json = format_sse_preview(http_cfg)
 
     local stdio_hint = (entry and entry.command == "mcp-hub") and "The client needs mcp-hub on its PATH."
         or "Keep the bundled plugin installed on this machine."
@@ -142,7 +153,7 @@ function M.show()
             notes = not entry
                     and {
                         reason or "Set a separate remote_client_auth_file to export a remote stdio bridge entry.",
-                        "Press <Tab> or 2 to view the Direct SSE configuration for VS Code / Cursor.",
+                        "Press <Tab> or 2 to view the Direct HTTP configuration for Codex / VS Code / Cursor.",
                     }
                 or (
                     state.config.server_url
@@ -161,24 +172,24 @@ function M.show()
                 ),
         },
         {
-            id = "sse",
-            label = "2 Direct SSE (Remote VM / VS Code)",
-            json = sse_json,
-            preview = sse_preview,
-            notes = sse.is_remote
+            id = "http",
+            label = "2 Direct HTTP (Streamable HTTP / Remote)",
+            json = http_json,
+            preview = http_preview,
+            notes = http_cfg.is_remote
                     and {
-                        "Use this when the client (e.g. VS Code / Cursor) supports SSE + custom HTTP headers",
-                        "and you do not want to install mcp-hub locally on the client machine.",
+                        "Use this when the client (e.g. Codex CLI, VS Code, Cursor) speaks Streamable HTTP + headers",
+                        "and you do not want to install mcp-hub locally. Legacy SSE clients can use type 'sse' on /mcp.",
                         "Replace <gateway-client-token> with your gateway's MCP client token (never editor token).",
-                        "See :help mcphub.nvim-configuration for HTTPS gateway requirements (/mcp + /messages).",
+                        "See :help mcphub.nvim-configuration for HTTPS gateway requirements (/mcp and /messages).",
                     }
                 or {
                     "For a remote VM or another machine: keep mcp-hub bound to 127.0.0.1:"
                         .. tostring(hub.port)
                         .. " behind an HTTPS",
                     "reverse proxy (Caddy/Nginx) that authenticates clients and injects <port>.mcp.header.",
-                    "Then point VS Code / Cursor at https://<your-host>/mcp with the Authorization header below.",
-                    "Same-machine direct SSE needs the rotating token in ~/.local/state/mcp-hub/auth/" .. tostring(
+                    "Point Streamable HTTP clients at https://<your-host>/mcp (legacy SSE clients can set type 'sse').",
+                    "Same-machine direct HTTP needs the rotating token in ~/.local/state/mcp-hub/auth/" .. tostring(
                         hub.port
                     ) .. ".mcp.header",
                     "(which changes on restart — use Tab 1 Stdio Bridge locally to avoid updating tokens).",

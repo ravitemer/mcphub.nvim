@@ -539,7 +539,8 @@ T["help view renders all 5 tabs and supports Tab/h/l/1-5 navigation"] = function
         child.type_keys("l")
         local s3 = snap()
         eq(s3.tab, "remote")
-        assert(s3.text:find("Direct SSE", 1, true) ~= nil, s3.text)
+        assert(s3.text:find("Direct HTTP", 1, true) ~= nil, s3.text)
+        assert(s3.text:find("Streamable HTTP", 1, true) ~= nil, s3.text)
 
         child.type_keys("4")
         local s4 = snap()

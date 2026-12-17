@@ -385,15 +385,32 @@ end
 ---@return MCPResponseOutput
 function M.parse_tool_response(response)
     if response == nil then
-        return { error = nil, text = "", images = {}, blobs = {}, audios = {} }
+        return {
+            error = nil,
+            text = "",
+            images = {},
+            blobs = {},
+            audios = {},
+            resource_links = {},
+            structured_content = nil,
+        }
     end
 
     local result = response.result or {}
-    local output = { text = "", images = {}, blobs = {}, audios = {}, error = nil }
+    local output = {
+        text = "",
+        images = {},
+        blobs = {},
+        audios = {},
+        resource_links = {},
+        structured_content = nil,
+        error = nil,
+    }
     local images = {}
     local blobs = {}
     local texts = {}
     local audios = {}
+    local resource_links = {}
 
     -- parse tool response
     for _, v in ipairs(result.content or {}) do
@@ -415,6 +432,24 @@ function M.parse_tool_response(response)
                 data = v.data,
                 mimeType = v.mimeType or "application/octet-stream",
             })
+        elseif type == "resource_link" and v.uri then
+            local link = {
+                uri = v.uri,
+                name = v.name,
+                title = v.title,
+                description = v.description,
+                mimeType = v.mimeType,
+            }
+            table.insert(resource_links, link)
+            local label = v.title or v.name or v.uri
+            local line = string.format("Resource link: %s (%s)", label, v.uri)
+            if v.mimeType then
+                line = line .. string.format(" [%s]", v.mimeType)
+            end
+            if v.description and v.description ~= "" then
+                line = line .. " - " .. v.description
+            end
+            table.insert(texts, line)
         elseif type == "resource" and v.resource then
             -- Handle resource content by treating it as a resource response
             local resource_result = M.parse_resource_response({
@@ -430,6 +465,17 @@ function M.parse_tool_response(response)
         end
     end
 
+    -- MCP 2025-06-18+ structuredContent support
+    if result.structuredContent ~= nil and result.structuredContent ~= vim.NIL then
+        output.structured_content = result.structuredContent
+        if #texts == 0 then
+            local ok, encoded = pcall(vim.json.encode, result.structuredContent)
+            if ok and type(encoded) == "string" then
+                table.insert(texts, encoded)
+            end
+        end
+    end
+
     -- Combine all text with newlines
     output.text = table.concat(texts, "\n")
     if result.isError then
@@ -439,6 +485,7 @@ function M.parse_tool_response(response)
     output.images = images
     output.blobs = blobs
     output.audios = audios
+    output.resource_links = resource_links
 
     return output
 end
