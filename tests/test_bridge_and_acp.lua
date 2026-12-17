@@ -659,4 +659,11 @@ T["client_config.show Tab 3 exports Neovim Bridge JSON even without active hub"]
     end)
 end
 
+T["stdio_relay module can be safely required without exiting (Nix nvimRequireCheck)"] = function()
+    package.loaded["mcphub.bridge.stdio_relay"] = nil
+    local relay = require("mcphub.bridge.stdio_relay")
+    eq(type(relay), "table")
+    eq(type(relay.run), "function")
+end
+
 return T
