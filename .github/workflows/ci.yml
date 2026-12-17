@@ -132,9 +132,15 @@ jobs:
           python3 - <<'EOF'
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           from pathlib import Path
-          import base64, hashlib, json, os, shutil, subprocess, tarfile, tempfile, threading
+          import base64, hashlib, json, os, re, shutil, subprocess, tarfile, tempfile, threading
 
           repo = Path.cwd()
+          version_match = re.search(
+              r"REQUIRED_NODE_VERSION\s*=\s*\{\s*major\s*=\s*(\d+)\s*,\s*minor\s*=\s*(\d+)\s*,\s*patch\s*=\s*(\d+)\s*\}",
+              (repo / "lua" / "mcphub" / "utils" / "version.lua").read_text(),
+          )
+          assert version_match, "Could not parse REQUIRED_NODE_VERSION from lua/mcphub/utils/version.lua"
+          pin = f"{version_match.group(1)}.{version_match.group(2)}.{version_match.group(3)}"
           work = Path(tempfile.mkdtemp(prefix="mcphub-bundle-ci-"))
           try:
               plugin = work / "plugin with spaces"
@@ -150,15 +156,15 @@ jobs:
               (pkg_src / "dist").mkdir(parents=True)
               (pkg_src / "package.json").write_text(json.dumps({
                   "name": "mcp-hub",
-                  "version": "5.0.0",
+                  "version": pin,
                   "bin": {"mcp-hub": "dist/cli.js"},
               }))
               cli = pkg_src / "dist" / "cli.js"
-              cli.write_text("#!/usr/bin/env node\nconsole.log('local-auth-v1 5.0.0');\n")
+              cli.write_text(f"#!/usr/bin/env node\nconsole.log('local-auth-v1 {pin}');\n")
               if os.name != "nt":
                   cli.chmod(0o755)
 
-              tgz_path = work / "mcp-hub-5.0.0.tgz"
+              tgz_path = work / f"mcp-hub-{pin}.tgz"
               with tarfile.open(tgz_path, "w:gz") as tf:
                   tf.add(pkg_src / "package.json", arcname="package/package.json")
                   tf.add(cli, arcname="package/dist/cli.js")
@@ -182,15 +188,15 @@ jobs:
               url = f"http://127.0.0.1:{srv.server_port}"
               meta = {
                   "name": "mcp-hub",
-                  "version": "5.0.0",
+                  "version": pin,
                   "bin": {"mcp-hub": "dist/cli.js"},
                   "dist": {
-                      "tarball": f"{url}/mcp-hub-5.0.0.tgz",
+                      "tarball": f"{url}/mcp-hub-{pin}.tgz",
                       "integrity": "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode(),
                   },
               }
-              packages["/mcp-hub"] = json.dumps({"name": "mcp-hub", "dist-tags": {"latest": "99.0.0"}, "versions": {"5.0.0": meta}}).encode()
-              packages["/mcp-hub-5.0.0.tgz"] = data
+              packages["/mcp-hub"] = json.dumps({"name": "mcp-hub", "dist-tags": {"latest": "99.0.0"}, "versions": {pin: meta}}).encode()
+              packages[f"/mcp-hub-{pin}.tgz"] = data
               threading.Thread(target=srv.serve_forever, daemon=True).start()
 
               env = dict(os.environ,
@@ -203,10 +209,10 @@ jobs:
                   p1 = subprocess.run(cmd, env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
                   print(p1.stdout)
                   p1.check_returncode()
-                  assert "Installed and verified mcp-hub 5.0.0" in p1.stdout
+                  assert f"Installed and verified mcp-hub {pin}" in p1.stdout
                   assert (legacy / "previous").read_text() == "keep"
                   selector = (plugin / "bundled" / "current").read_text().strip()
-                  assert selector.startswith("mcp-hub-5.0.0-")
+                  assert selector.startswith(f"mcp-hub-{pin}-")
               finally:
                   srv.shutdown()
                   srv.server_close()
@@ -214,7 +220,7 @@ jobs:
               p2 = subprocess.run(cmd, env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
               print(p2.stdout)
               p2.check_returncode()
-              assert "Verified existing mcp-hub 5.0.0" in p2.stdout
+              assert f"Verified existing mcp-hub {pin}" in p2.stdout
               print("PASS bundled_build.lua loopback install & offline reuse on", os.name)
           finally:
               shutil.rmtree(work, ignore_errors=True)
