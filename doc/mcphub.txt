@@ -3252,8 +3252,7 @@ INPUT VALIDATION *mcphub.nvim-mcp-servers-lua-mcp-servers-best-practices-input-v
             properties = {
                 path = {
                     type = "string",
-                    description = "File path",
-                    examples = { "src/main.lua" },
+                    description = 'File path (e.g. "src/main.lua")',
                 },
                 start = {
                     type = "number",

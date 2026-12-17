@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.0.1] - 2026-12-17
+
+### Fixed
+
+- **Strict LLM Tool Schema Compatibility (Gemini / OpenAI / Anthropic)**: Added `shared.sanitize_tool_schema()` in CodeCompanion and CopilotChat extensions to recursively strip non-portable JSON Schema metadata (`examples`, `$schema`, `$id`, `$comment`, `readOnly`, `writeOnly`, `deprecated`) and normalize `const` → `enum` without mutating user-defined schemas, preserving full backwards compatibility for custom native servers.
+- **Built-in Native Server Schemas**: Removed `examples` arrays from built-in `neovim` native server tools (`files/operations.lua`, `terminal.lua`) and updated native server documentation to embed usage hints directly in `description`.
+
 ## [7.0.0] - 2026-12-17
 
 ### Breaking Changes

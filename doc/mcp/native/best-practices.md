@@ -30,8 +30,7 @@ mcphub.add_tool("files", {
         properties = {
             path = {
                 type = "string",
-                description = "File path",
-                examples = { "src/main.lua" },
+                description = 'File path (e.g. "src/main.lua")',
             },
             start = {
                 type = "number",
