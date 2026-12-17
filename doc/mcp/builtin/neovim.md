@@ -1,10 +1,61 @@
 # Neovim Server
 
-The Neovim server (`neovim`) is the primary inbuilt native server that provides comprehensive file operations, terminal access, and deep Neovim integration. It offers essential tools for LLMs to interact with your development environment.
+The Neovim server (`neovim`) is the primary built-in native server that provides live editor & LSP intelligence, interactive diff editing, file operations, terminal access, and Neovim-aware prompts. All tools carry uniform MCP `2025-06-18`+ display `title` and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 
-## Tools
+> **Using an ACP agent (`codex`, `claude_code`, `gemini_cli`, `opencode`)?** Under the default `bridge.preset = "acp"`, MCPHub automatically exposes the **6 live Neovim tools** (`get_editor_state`, `get_buffer`, `get_diagnostics`, `lsp_query`, `open_location`, `edit_file`) while hiding redundant disk/shell tools (`execute_lua`, `execute_command`, `read_file`, etc.). Set `bridge = { preset = "full" }` to expose all 15 tools over the bridge.
 
-### `edit_file` 
+## Live Editor & LSP Tools
+
+### `get_editor_state` — *Get Neovim Editor State* (`readOnlyHint`)
+Inspect live Neovim editor state in a single call: current working directory, active buffer path/filetype/cursor/unsaved flag, attached LSP clients, latest visual selection (`'<`..`'>`), all open buffers with diagnostic counts, and active quickfix list entries.
+
+**Parameters:**
+- `include_selection` (boolean, optional): Include the latest visual selection from the active buffer (default: `true`)
+- `include_quickfix` (boolean, optional): Include quickfix list entries if non-empty (default: `true`)
+
+### `get_buffer` — *Read Live Neovim Buffer* (`readOnlyHint`)
+Read the **live in-memory contents** of an open Neovim buffer (including unsaved edits not yet written to disk), formatted with line numbers and a `>` cursor marker. Defaults to the currently active buffer.
+
+**Parameters:**
+- `path` (string, optional): File path of an open Neovim buffer (symlink-safe; defaults to the active buffer)
+- `bufnr` (integer, optional): Specific Neovim buffer number (takes precedence over `path`)
+- `start_line` (integer, optional): 1-based start line (default: `1`)
+- `end_line` (integer, optional): 1-based inclusive end line (defaults to up to 500 lines from `start_line`)
+
+### `get_diagnostics` — *Get Live Neovim Diagnostics* (`readOnlyHint`)
+Query real-time LSP, compiler, typechecker, and linter diagnostics directly from Neovim (`vim.diagnostic.get`), sorted errors-first with offending source line snippets — works even on unsaved buffers.
+
+**Parameters:**
+- `scope` (`"buffer"` | `"workspace"`, optional): Query the active buffer (default) or all open buffers (`"workspace"`). Ignored when `path` is supplied.
+- `path` (string, optional): Specific file path to filter diagnostics for (symlink-safe)
+- `min_severity` (`"ERROR"` | `"WARN"` | `"INFO"` | `"HINT"`, optional): Minimum severity to include (e.g. `"WARN"` returns errors and warnings)
+- `limit` (integer, optional): Maximum diagnostic entries to return (default: `100`)
+
+### `lsp_query` — *Query Live Neovim LSP* (`readOnlyHint`)
+Run live Language Server Protocol queries inside Neovim with automatic `symbol` column resolution (no manual 0-based UTF-16 character counting required) and a bounded 5-second timeout.
+
+**Parameters:**
+- `action` (string, required): One of `"definition"`, `"references"`, `"type_definition"`, `"implementation"`, `"hover"`, `"document_symbols"`, `"workspace_symbols"`
+- `path` (string, optional): File path (defaults to active buffer; optional for `workspace_symbols`)
+- `line` (integer, optional): 1-based line number (defaults to cursor line or first occurrence of `symbol`)
+- `column` (integer, optional): 1-based column number (automatically resolved when `symbol` is provided)
+- `symbol` (string, optional): Symbol name to locate on `line`/buffer for positional queries, or search query for `workspace_symbols`
+- `include_declaration` (boolean, optional): Include declaration when `action = "references"` (default: `true`)
+- `limit` (integer, optional): Maximum results to return (default: `50`)
+
+### `open_location` — *Jump to Location in Neovim*
+Open a file at a specific 1-based line and column in the user's Neovim editor window (non-destructive navigation), and optionally populate Neovim's quickfix list with related locations.
+
+**Parameters:**
+- `path` (string, required): File path to open in Neovim
+- `line` (integer, optional): 1-based line number (default: `1`)
+- `column` (integer, optional): 1-based column number (default: `1`)
+- `quickfix` (array, optional): Array of `{ path, line, column?, text? }` items to populate Neovim's quickfix list
+- `quickfix_title` (string, optional): Optional quickfix list title
+
+## File & Shell Tools
+
+### `edit_file` — *Edit File Interactively*
 Advanced interactive file editing using SEARCH/REPLACE blocks. This is the most sophisticated builtin tool for making precise file modifications.
 
 **Parameters:**
@@ -250,4 +301,18 @@ LSP diagnostics across all open buffers.
 - Diagnostics grouped by file
 - Complete workspace health overview
 - Cross-file issue tracking
+
+## Prompts
+
+### `fix_diagnostics` — *Fix Neovim Diagnostics*
+Pulls live LSP/linter diagnostics from the active buffer (or all open buffers when `scope = "workspace"`), sorted errors-first, and asks the assistant to explain root causes and apply clean fixes via `edit_file`.
+
+**Arguments:**
+- `scope` (optional): `"buffer"` (default) or `"workspace"`
+
+### `review_unsaved` — *Review Unsaved Buffer Changes*
+Uses Neovim's built-in `vim.diff` to compute unified diffs of all modified/unsaved buffers against disk and asks the assistant to review them for bugs, edge cases, and regressions before saving.
+
+### `explain_cursor` — *Explain Code at Cursor*
+Captures the active file, cursor line (`>`), visual selection (if present), and ±25 lines of surrounding context for a focused explanation of how the code works and any subtle edge cases.
 

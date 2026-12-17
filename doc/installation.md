@@ -19,7 +19,7 @@ MCPHub.nvim requires [mcp-hub](https://github.com/ravitemer/mcp-hub) to manage M
 
 ### Default Installation
 
-If you already share a global `mcp-hub` installation, update it to the backend version listed for your plugin release (`mcp-hub@5.1.0` for `mcphub.nvim` `7.1.0`). Check other clients before updating a shared installation. A plugin lockfile does not pin a globally installed CLI. If you have a build hook using `@latest`, replace that tag with the version from the matching release (`npm install -g mcp-hub@5.1.0`) or manage the install separately.
+If you already share a global `mcp-hub` installation, update it to the backend version listed for your plugin release (`mcp-hub@5.1.0` for `mcphub.nvim` `7.2.0`). Check other clients before updating a shared installation. A plugin lockfile does not pin a globally installed CLI. If you have a build hook using `@latest`, replace that tag with the version from the matching release (`npm install -g mcp-hub@5.1.0`) or manage the install separately.
 
 ```lua
 {

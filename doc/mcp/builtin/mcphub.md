@@ -4,7 +4,7 @@ The MCPHub server (`mcphub`) provides management utilities for the MCPHub plugin
 
 ## Tools
 
-### `get_current_servers`
+### `get_current_servers` — *List MCPHub Servers* (`readOnlyHint`)
 Retrieve the current state of all MCP servers, including both connected and disabled servers.
 
 **Parameters:**
@@ -28,7 +28,7 @@ Provides complete server information including:
 - Configuration details
 - Available tools with descriptions
 
-### `toggle_mcp_server` 
+### `toggle_mcp_server` — *Start or Stop MCP Server*
 Start or stop MCP servers dynamically based on task requirements.
 
 **Parameters:**
@@ -54,7 +54,7 @@ Version history and feature updates for the plugin.
 
 ## Prompts
 
-#### `create_native_server`
+#### `create_native_server` — *Create Native Lua MCP Server*
 Assists users in creating custom native MCP servers with guided prompts.
 
 **Parameters:**

@@ -22,6 +22,7 @@ doc/mcp/native/best-practices.md
 
 # Extensions
 ```{.include shift-heading-level-by=1}
+doc/extensions/acp.md
 doc/extensions/avante.md
 doc/extensions/codecompanion.md
 doc/extensions/copilotchat.md

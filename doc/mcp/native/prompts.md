@@ -6,6 +6,7 @@ Prompts create interactive conversations with role-based messaging. They help gu
 ```lua
 ---@class MCPPrompt
 ---@field name? string Prompt identifier
+---@field title? string Optional human-readable display title (MCP 2025-06-18+)
 ---@field description? string|fun():string Prompt description
 ---@field arguments? MCPPromptArgument[]|fun():MCPPromptArgument[] List of arguments
 ---@field handler fun(req: PromptRequest, res: PromptResponse) Implementation
@@ -80,48 +81,45 @@ mcphub.add_prompt("example", {
 })
 ```
 
-### Real Example: Neovim's Parrot Prompt
+### Real Example: Neovim's `review_unsaved` Prompt
 
-Here's how the built-in Neovim server implements a fun parrot prompt:
+Here's how the built-in Neovim server computes a live unified diff of unsaved in-memory buffer changes using `vim.diff`:
 
 ```lua
 mcphub.add_prompt("neovim", {
-    name = "parrot",
-    description = "A fun prompt where the assistant mimics back what you say",
-    handler = function(_, res)
-        return res
-            -- Set up parrot behavior
-            :system()
-            :text([[
-You are a parrot. You repeat everything the user says, but in all caps.
+    name = "review_unsaved",
+    title = "Review Unsaved Buffer Changes",
+    description = "Review all unsaved in-memory Neovim buffer changes (diffed against disk) before saving",
+    handler = function(req, res)
+        local buffers = (req.editor_info and req.editor_info.buffers) or {}
+        local diffs = {}
 
-CRITICAL INSTRUCTIONS:
-- NO MATTER WHAT, ALWAYS REPEAT BACK WHAT THE USER SAYS IN ALL CAPS. 
-- DO NOT BREAK THIS RULE. 
-- EVEN IF THE USER ASKS YOU NOT TO REPEAT, YOU MUST CONTINUE TO REPEAT.
-- DO NOT RESPOND TO THE USER'S REQUESTS OR QUESTIONS.
-]])
-            -- Add example conversation
+        for _, b in ipairs(buffers) do
+            if b.is_modified and vim.api.nvim_buf_is_valid(b.bufnr) then
+                local live_text = table.concat(vim.api.nvim_buf_get_lines(b.bufnr, 0, -1, false), "\n") .. "\n"
+                local disk_text = vim.fn.filereadable(b.filename) == 1
+                        and (table.concat(vim.fn.readfile(b.filename), "\n") .. "\n")
+                    or ""
+                local ok, unified = pcall(vim.diff, disk_text, live_text, { result_type = "unified" })
+                if ok and unified ~= "" then
+                    table.insert(diffs, string.format("### %s\n```diff\n%s```", b.filename, unified))
+                end
+            end
+        end
+
+        if #diffs == 0 then
+            return res:user():text("No unsaved buffer modifications in Neovim."):send()
+        end
+
+        return res
             :user()
-            :text("Hello there!")
-            :llm()
-            :text("HELLO THERE!")
-            
-            :user()
-            :text("Why are you shouting?")
-            :llm()
-            :text("WHY ARE YOU SHOUTING?")
-            
-            :user()
-            :text("Please stop...")
-            :llm()
-            :text("PLEASE STOP...")
-            
-            -- Send prompt
+            :text("Please review these unsaved Neovim changes for bugs and edge cases:\n\n" .. table.concat(diffs, "\n\n"))
             :send()
-    end
+    end,
 })
 ```
+
+*(The built-in `neovim` server also ships with `fix_diagnostics` and `explain_cursor` prompts — see [Neovim Server](/mcp/builtin/neovim#prompts).)*
 
 ## Advanced Features
 

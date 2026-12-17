@@ -136,3 +136,34 @@ H->>S: POST /api/servers/resources
 S-->>H: Resource Data
 H-->>C: Return Data
 ```
+
+### Per-Neovim Private IPC MCP Bridge (ACP & Standalone CLIs)
+
+For **ACP agents** (`codex`, `claude_code`, `gemini_cli`, `opencode`) and standalone terminal CLIs that need direct access to a specific Neovim session's live buffers, LSP servers, interactive `edit_file`, and active MCPHub servers:
+
+1. `mcphub.nvim` opens a private `0600` Unix domain socket inside a `0700` user temp directory (or a randomized named pipe on Windows) via `vim.uv.new_pipe(false)` — **never exposing `vim.v.servername`**.
+2. The ACP/CLI agent spawns a lightweight (~16 ms, zero-dependency) pure-Lua relay (`nvim --headless -n --noplugin -i NONE -u NONE -l stdio_relay.lua <pipe_path>`) that forwards raw MCP JSON-RPC 2.0 frames between stdio and the private pipe.
+3. Inside the parent Neovim process, `lua/mcphub/bridge/protocol.lua` handles `initialize`, `tools/*`, `resources/*`, `prompts/*`, runs Native Lua tools directly in-process, routes external server calls through the active hub (global, workspace, or remote `server_url`), enforces `enabled_tools`/`disabled_tools` and `bridge.preset`, and broadcasts `notifications/{tools,resources,prompts}/list_changed` live to all connected clients.
+4. On `VimLeavePre`, all bridge clients are disconnected and the socket file is unlinked automatically.
+
+```mermaid
+sequenceDiagram
+participant A as ACP Agent (Codex / Gemini / Claude)
+participant R as nvim -l stdio_relay.lua (16ms, 0 deps)
+participant B as mcphub.nvim Bridge (0600 IPC Pipe)
+participant N as Native Lua Servers (LSP / Buffers / edit_file)
+participant H as Active mcp-hub (Global / Workspace / Remote)
+
+A->>R: MCP JSON-RPC over stdio (initialize, tools/list, tools/call)
+R->>B: Forward frame over private 0600 pipe
+alt Native Lua tool (e.g. neovim__get_diagnostics, neovim__lsp_query)
+  B->>N: Execute directly in Neovim Lua
+  N-->>B: Live editor/LSP result
+else External MCP server tool (e.g. github__get_me)
+  B->>H: Authenticated loopback/HTTPS request
+  H-->>B: Tool result
+end
+B-->>R: MCP JSON-RPC response
+R-->>A: Response on stdout
+Note over B,A: Toggling servers in :MCPHub broadcasts notifications/*/list_changed live
+```

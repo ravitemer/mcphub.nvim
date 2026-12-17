@@ -25,22 +25,25 @@ The maintainer will assess affected versions, coordinate a fix privately and pub
 
 ### MCP Hub Integration
 
-1. **Port Security**
+1. **Loopback & Paired Authentication**
 
-   - The plugin communicates with MCP Hub on a local port
-   - Default port (37373) can be configured
-   - Creates Express server at `http://localhost:[config.port]` or at `config.server_url`
-   - Ensure firewall rules don't expose the port externally
+   - `mcp-hub 5.x` binds strictly to loopback (`127.0.0.1`) on the configured port (default `37373`) and requires per-session bearer credentials generated at startup
+   - Management endpoints (`/api/*`) and MCP client endpoints (`/mcp`, legacy `/messages`) enforce separate credential roles stored in `0600` header files
+   - Remote hubs (`server_url`) require `https://` behind an authenticated reverse proxy — never bind `mcp-hub` directly to `0.0.0.0`
 
-2. **Configuration Security**
+2. **Per-Neovim Private IPC Bridge (ACP / Native)**
 
-   - Configuration files may contain sensitive data
-   - Store config files with appropriate permissions
-   - Don't commit configuration with secrets
-   - Use environment variables for sensitive data
+   - The optional per-Neovim MCP bridge creates a dedicated `0600` Unix socket in a `0700` per-user directory (`/tmp/mcphub-<uid>/b-<pid>-<nonce>.sock`; named pipe on Windows)
+   - It **never exposes** `vim.v.servername` (Neovim's RPC/Lua socket) to external agents
+   - The default `bridge.preset = "acp"` hides `neovim__execute_lua`, `neovim__execute_command`, and redundant file tools unless explicitly enabled (`bridge.preset = "full"` or `bridge.include_tools`)
 
-3. **Plugin Permissions**
-   - Plugin runs with Neovim's permissions
-   - Be cautious with file operations
-   - Validate all paths before operations
-   - Don't execute arbitrary commands
+3. **Workspace & Configuration Security**
+
+   - Project-level `.mcphub/servers.json` discovery is opt-in (`workspace.enabled = true`) and reviewed/pinned by path + SHA-256 before loading
+   - Store config files, token files, and `oauth-storage.json` with `0600` permissions; never commit secrets
+   - Use environment variables (`${VAR}` / `${env:VAR}`) for sensitive values
+
+4. **Plugin Permissions**
+   - Native Lua servers run inside Neovim with your editor's permissions
+   - Review tool calls before approving destructive or shell actions (`auto_approve = false` by default)
+   - Validate all paths before file operations

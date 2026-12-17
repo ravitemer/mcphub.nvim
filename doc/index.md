@@ -59,8 +59,11 @@ Like any MCP client, MCP Hub requires a configuration file to define the MCP ser
 ### Connect another MCP client
 
 1. Open `:MCPHub` and confirm that the expected servers are running.
-2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON for the current hub. Use **`<Tab>`** (or `1` / `2`, `h` / `l`) to switch between **Stdio Bridge** (recommended for local clients) and **Direct HTTP** (Streamable HTTP for remote VMs or clients like Codex CLI / VS Code / Cursor without a local `mcp-hub` install). Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying.
-3. Replace any old unauthenticated `http://localhost:37373/mcp` entry in your app. Keep other servers. Adapt the outer `mcpServers` key if your app uses a different format (e.g., `"servers"` in VS Code `mcp.json`). Reconnect the app.
+2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON. Use **`<Tab>`** (or `1` / `2` / `3`, `h` / `l`) to switch between:
+   - **Tab 1 — Stdio Bridge**: Recommended for local desktop/editor clients (`mcp-hub --stdio`).
+   - **Tab 2 — Direct HTTP**: Streamable HTTP on `/mcp` for remote VMs or clients like Codex CLI / VS Code / Cursor without a local `mcp-hub` install.
+   - **Tab 3 — Neovim Bridge (ACP / Native)**: Connects ACP agents (`codex`, `claude_code`, `gemini_cli`, `opencode`) or terminal CLIs directly to **this live Neovim session** (exposes live LSP, unsaved buffers, interactive `edit_file`, custom Lua servers, and active hub servers over a private `0600` IPC pipe — never exposes `vim.v.servername`).
+3. Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying. Replace any old unauthenticated `http://localhost:37373/mcp` entry in your app. Keep other servers. Adapt the outer `mcpServers` key if your app uses a different format (e.g., `"servers"` in VS Code `mcp.json`). Reconnect the app.
 
 **Local clients (Stdio Bridge — Tab 1):**
 
@@ -109,10 +112,10 @@ For global or custom installs, make the matching `mcp-hub` executable available 
 
 MCPHub includes two native servers that run directly within Neovim:
 
-- **Neovim Server**: Comprehensive file operations, terminal access, LSP integration, and buffer management
+- **Neovim Server**: Live editor state (`get_editor_state`), unsaved buffer reading (`get_buffer`), real-time LSP diagnostics (`get_diagnostics`), semantic LSP queries (`lsp_query`), cursor/quickfix navigation (`open_location`), interactive hunk-by-hunk `edit_file`, file operations, terminal access, and Neovim prompts (`fix_diagnostics`, `review_unsaved`, `explain_cursor`)
 - **MCPHub Server**: Plugin management utilities, server lifecycle control, and documentation access
 
-These servers provide essential functionality without external dependencies and offer deep Neovim integration.
+These servers provide essential functionality without external dependencies, offer deep Neovim integration, and work across both HTTP chat plugins and [ACP agents](/extensions/acp).
 
 ### Workspace-Aware Configuration
 
@@ -153,9 +156,10 @@ Users can view all active workspace hubs and switch between them seamlessly thro
 | | Paired Local Auth (`local-auth-v1`) | ✅ | Loopback-only (`127.0.0.1`) with role-separated `0600` bearer tokens |
 | | [OAuth 2.1 + PKCE](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) | ✅ | Dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks |
 | | Headers | ✅ | For API keys/tokens |
-| **Chat Integration** ||||
+| **Chat Integration & ACP** ||||
+| | [ACP & Neovim Bridge](/extensions/acp) | ✅ | Zero-dep private `0600` IPC bridge for Codex, Claude Code, Gemini CLI, OpenCode & standalone CLIs (live LSP, buffers, `edit_file` + hub servers) |
 | | [Avante.nvim](https://github.com/yetone/avante.nvim) | ✅ | Tools, resources, resourceTemplates, prompts (as slash_commands) |
-| | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | v18–v20 tools, server groups, `#{mcp:server:name}` context, prompts (as slash_commands), 🖼 image responses |
+| | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | v18–v20 HTTP & ACP auto-attach, server groups, `#{mcp:server:name}` context, prompts (as slash_commands), 🖼 image responses |
 | | [CopilotChat.nvim](https://github.com/CopilotC-Nvim/CopilotChat.nvim) | ✅ | Tools, resources, function calling support |
 | **Marketplace** ||||
 | | Server Discovery | ✅ | Browse, filter, and live-search verified MCP servers |

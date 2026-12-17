@@ -7,8 +7,10 @@ Tools are functions that LLMs can call with specific parameters. This guide cove
 ```lua
 ---@class MCPTool
 ---@field name string Required: Tool identifier
+---@field title? string Optional: Human-readable display title (MCP 2025-06-18+)
 ---@field description string|fun():string Optional: Tool description
 ---@field inputSchema? table|fun():table Optional: JSON Schema for validation
+---@field annotations? table Optional: MCP hints (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
 ---@field handler fun(req: ToolRequest, res: ToolResponse): nil|table Required: Implementation
 ```
 
@@ -70,9 +72,18 @@ mcphub.add_tool("example", {
 Here's how the built-in Neovim server implements file reading:
 
 ```lua
+local uv = vim.uv or vim.loop
+
 mcphub.add_tool("neovim", {
     name = "read_file",
+    title = "Read File",
     description = "Read contents of a file",
+    annotations = {
+        readOnlyHint = true,
+        destructiveHint = false,
+        idempotentHint = true,
+        openWorldHint = false,
+    },
     inputSchema = {
         type = "object",
         properties = {
@@ -95,34 +106,42 @@ mcphub.add_tool("neovim", {
     },
     handler = function(req, res)
         local params = req.params
-        local p = Path:new(params.path)
-        
-        -- Validate file exists
-        if not p:exists() then
+        local file_path = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(params.path), ":p"))
+
+        -- Validate file exists using built-in libuv (no external dependencies)
+        if not uv.fs_stat(file_path) then
             return res:error("File not found: " .. params.path)
         end
 
+        local fd, err = io.open(file_path, "r")
+        if not fd then
+            return res:error("Failed to open file: " .. tostring(err))
+        end
+
         -- Handle line range reading
-        if params.start_line and params.end_line then
+        if params.start_line ~= nil or params.end_line ~= nil then
+            local start_line = tonumber(params.start_line) or 1
+            local end_line = tonumber(params.end_line) or -1
             local extracted = {}
             local current_line = 0
-            
-            for line in p:iter() do
+
+            for line in fd:lines() do
                 current_line = current_line + 1
-                if current_line >= params.start_line 
-                and (params.end_line == -1 or current_line <= params.end_line) then
-                    table.insert(extracted, 
-                        string.format("%4d │ %s", current_line, line))
+                if current_line >= start_line and (end_line == -1 or current_line <= end_line) then
+                    table.insert(extracted, string.format("%4d │ %s", current_line, line))
                 end
-                if params.end_line ~= -1 and current_line > params.end_line then
+                if end_line ~= -1 and current_line > end_line then
                     break
                 end
             end
+            fd:close()
             return res:text(table.concat(extracted, "\n")):send()
         end
 
         -- Read entire file
-        return res:text(p:read()):send()
+        local content = fd:read("*a")
+        fd:close()
+        return res:text(content):send()
     end
 })
 ```

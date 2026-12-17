@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.2.0] - 2026-12-17
+
+### Added
+
+- **Zero-Dependency Per-Neovim MCP Bridge & ACP Integration (#266, inspired by #267 from @cenk1cenk2)**: Exposes this Neovim instance's live native Lua servers (including buffers, LSP, and diagnostics) alongside your `servers.json` MCP servers to ACP coding agents and external CLIs over a private per-Neovim `0600` Unix socket (`/tmp/mcphub-<uid>/b-<pid>-<nonce>.sock` for macOS `sun_path` safety; named pipe on Windows) + ~16 ms pure-Lua `nvim --headless -l stdio_relay.lua` stdio relay — zero npm dependencies, never exposes `vim.v.servername`, supports multi-client framing, live `notifications/{tools,resources,prompts}/list_changed`, and half-close draining.
+- **Automatic CodeCompanion v20 ACP Support**: Added `acp = true` (default) to the CodeCompanion extension so ACP adapters (`gemini_cli`, `claude_code`, `codex`, `opencode`, etc.) automatically receive the live Neovim MCP bridge without affecting HTTP chat adapters; includes a non-intrusive warning when Gemini CLI's untrusted-folder gate (`~/.gemini/trustedFolders.json`) silently skips MCP servers.
+- **Bridge Configuration & Public API**: Added `bridge` setup options (`enabled`, `preset = "acp" | "full"`, `servers`, `exclude_servers`, `include_tools`, `exclude_tools`, `approval = "delegate" | "mcphub"`, `startup_wait_ms`), top-level API functions (`acp_server()`, `bridge_client_entry()`, `start_bridge()`, `stop_bridge()`, `get_bridge_status()`), `:MCPHubClientConfig` **Tab 3 (`3 Neovim Bridge (ACP / Native)`)** (also usable without a running `mcp-hub` daemon), and bridge diagnostics in `:checkhealth mcphub`.
+- **5 Live Neovim & LSP Native Tools**: Added `get_editor_state` (open windows, splits, buffers, cursor, visual selection), `get_buffer` (reads unsaved in-memory buffer contents with line ranges), `get_diagnostics` (symlink-safe live `vim.diagnostic.get` filtered by path/severity with source line context), `lsp_query` (`definition`, `references`, `type_definition`, `implementation`, `hover`, `document_symbols`, `workspace_symbols` with automatic symbol-column lookup across Neovim `0.10–0.13`), and `open_location` (jumps Neovim's cursor/split and optionally populates the quickfix list).
+- **Uniform Tool Titles, MCP Annotations & Actionable Neovim Prompts**: Added MCP `title` and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) across all 17 built-in `neovim` and `mcphub` tools plus all 4 native prompts; replaced the novelty `parrot` prompt with `fix_diagnostics`, `review_unsaved` (live `vim.diff` against disk), and `explain_cursor`.
+
+### Fixed
+
+- **Seamless Automatic Upgrade of Idle Same-Major Local Hubs (`5.0.0` → `5.1.0`)**: When a local authenticated `mcp-hub` daemon is still running an older minor/patch version within the same major version and has zero active editor or external MCP clients, `mcphub.nvim` now automatically restarts it with the upgraded binary instead of failing with a version-mismatch error until the 5-minute shutdown delay expires.
+- **Config Metatable Guard**: Fixed a latent `__index` recursion edge case in `lua/mcphub/config.lua` by reading `rawget(M, "config")` before falling back to defaults.
+- **Documentation Everywhere**: Added dedicated ACP & Neovim Bridge docs (`doc/extensions/acp.md`), refreshed `README.md`, `doc/**`, `doc/mcphub.txt`, `SECURITY.md`, `:MCPHub` Help (`?`), and native server guides (`tools.md`, `prompts.md`, `NATIVE_SERVER_LLM.md`, `native/README.md`) to remove stale `plenary.path` and `parrot` references.
+
 ## [7.1.0] - 2026-12-17
 
 ### Added

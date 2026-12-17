@@ -10,9 +10,39 @@ MCPHub.nvim provides a Lua API that you can use to interact with MCP servers pro
 ---Get the current MCPHub instance
 ---@return MCPHub.Hub | nil
 local hub = require("mcphub").get_hub_instance()
+
+---Ensure a deferred hub (`auto_start = false`) has started
+---@return MCPHub.Hub | nil
+require("mcphub").ensure_started()
 ```
 
 Returns the current `MCPHub.Hub` instance, which provides methods for interacting with MCP servers.
+
+#### Neovim MCP Bridge & ACP API
+
+```lua
+---Return an ACP `mcpServers` stdio entry (`{ name, command, args, env = {} }`)
+---pointing at this Neovim's live private IPC bridge (auto-starts on demand).
+---@param opts? table Optional overrides (`name`, `preset`, `servers`, `exclude_servers`, `include_tools`, `exclude_tools`, `approval`, `startup_wait_ms`)
+---@return { name: string, command: string, args: string[], env: table[] } | nil, string | nil
+local entry, err = require("mcphub").acp_server(opts)
+
+---Return a standard MCP stdio entry (`{ command, args }`) for external CLI configs.
+---@param opts? table
+---@return { command: string, args: string[] } | nil, string | nil
+local client_entry, err = require("mcphub").bridge_client_entry(opts)
+
+---Explicitly start/stop or inspect the per-Neovim private IPC MCP bridge.
+local pipe_path, err = require("mcphub").start_bridge(opts)
+require("mcphub").stop_bridge()
+local status = require("mcphub").get_bridge_status()
+-- status = { running = boolean, pipe_path = string|nil, clients = integer, total_connections = integer, socket_dir = string|nil }
+
+---List of built-in `neovim` tools hidden by default under `bridge.preset = "acp"`
+local redundant = require("mcphub.bridge").ACP_REDUNDANT_TOOLS
+```
+
+See the [ACP & Neovim Bridge Guide](/extensions/acp) for usage details.
 
 #### State Instance
 

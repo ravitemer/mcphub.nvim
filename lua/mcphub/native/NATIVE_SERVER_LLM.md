@@ -43,7 +43,8 @@ Native MCP Servers solve these problems by implementing the Model Context Protoc
    - Compatible with any MCP client
 
 2. **Write Once, Run Anywhere**
-   - Single implementation works with all chat plugins
+   - Single implementation works across all HTTP chat plugins (CodeCompanion, Avante, CopilotChat) AND ACP agents (`codex`, `claude_code`, `gemini_cli`, `opencode`) via the built-in Neovim MCP bridge
+   - Supports MCP `2025-06-18`+ `title` and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`)
    - No plugin-specific code needed
    - Tools and resources share common interface
    - Future-proof against plugin changes
@@ -116,7 +117,7 @@ return {
 
 Then, add it to your existing config:
 ```lua
-require('mcphub').config({
+require('mcphub').setup({
   native_servers = {
     weather = require('path.to.weather_server')
   }

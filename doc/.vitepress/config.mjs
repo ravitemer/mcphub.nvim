@@ -119,6 +119,7 @@ export default withMermaid(
           text: "Extensions",
           collapsed: false,
           items: [
+            { text: "ACP & Neovim Bridge", link: "/extensions/acp" },
             { text: "Avante", link: "/extensions/avante" },
             { text: "CodeCompanion", link: "/extensions/codecompanion" },
             { text: "CopilotChat", link: "/extensions/copilotchat" },

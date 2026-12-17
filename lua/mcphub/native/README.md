@@ -1,6 +1,6 @@
 # Native MCP Server Development Guide
 
-This guide explains how to create native Lua servers for mcphub.nvim using the MCP (Model Context Protocol) architecture.
+This guide explains how to create native Lua servers for mcphub.nvim using the MCP (Model Context Protocol) architecture. Native servers work across HTTP chat plugins (CodeCompanion, Avante, CopilotChat) **and** external ACP agents via the per-Neovim MCP bridge (`bridge` / `:MCPHubClientConfig` Tab 3).
 
 ## Server Lifecycle
 
@@ -87,7 +87,7 @@ require("mcphub").setup({
 ```lua
 local mcphub = require("mcphub")
 
--- Start by adding a tool. It iwll create the server if it is not already present.
+-- Start by adding a tool. It will create the server if it is not already present.
 mcphub.add_tool("weather", {
     name = "get_weather",
     description = "Get current weather for a city",
@@ -152,13 +152,22 @@ mcphub.add_resource_template("weather", {
 ```lua
 ---@class MCPTool
 ---@field name string Tool name (required)
+---@field title? string Optional human-friendly display title (MCP 2025-06-18+)
 ---@field handler fun(req: ToolRequest, res: ToolResponse): table|nil Tool implementation (required)
 ---@field description? string Tool description
 ---@field inputSchema? MCPJsonSchema JSON Schema for arguments
+---@field annotations? table Optional MCP tool hints (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
 
 -- Example minimal tool:
 local tool = {
     name = "greet",
+    title = "Greet User",
+    annotations = {
+        readOnlyHint = true,
+        destructiveHint = false,
+        idempotentHint = true,
+        openWorldHint = false,
+    },
     handler = function(req, res)
         return res:text("Hello"):send()
     end

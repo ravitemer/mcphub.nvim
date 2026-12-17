@@ -112,17 +112,17 @@ end
 local OVERVIEW_CONTENT = [[
 # MCPHub Quick Reference
 
-MCPHub pairs **mcphub.nvim 7.1.0** with **mcp-hub 5.1.0** to manage, test, and share Model Context Protocol (MCP) servers inside Neovim and with external clients.
+MCPHub pairs **mcphub.nvim 7.2.0** with **mcp-hub 5.1.0** to manage, test, and share Model Context Protocol (MCP) servers inside Neovim, with ACP coding agents, and with external clients.
 
 > Press `<Tab>` / `<S-Tab>`, `h` / `l`, or `1`–`5` to switch Help tabs. Run `:help mcphub.nvim` for full vimdoc.
 
 ## Commands
 
 - `:MCPHub` — Open or toggle the interactive MCPHub UI
-- `:MCPHubClientConfig` — Copy Stdio Bridge or Direct Streamable HTTP config for external MCP clients
+- `:MCPHubClientConfig` — Copy Stdio Bridge, Direct Streamable HTTP, or Live Neovim Bridge (ACP / Native) config
 - `:MCPHubForgetWorkspace` — Clear a remembered Allow/Deny workspace review decision
-- `:checkhealth mcphub` — Verify install mode (`bundled`/`global`/`custom`), Node >= 22, and auth health
-- `:help mcphub.nvim` — Open built-in vimdoc (`:help mcphub.nvim-workspaces`, `:help mcphub.nvim-configuration`)
+- `:checkhealth mcphub` — Verify install mode (`bundled`/`global`/`custom`), Node >= 22, auth health, and Neovim bridge status
+- `:help mcphub.nvim` — Open built-in vimdoc (`:help mcphub.nvim-workspaces`, `:help mcphub.nvim-configuration`, `:help mcphub.nvim-extensions-acp-and-neovim-bridge`)
 
 ## Keybindings
 
@@ -147,12 +147,13 @@ MCPHub pairs **mcphub.nvim 7.1.0** with **mcp-hub 5.1.0** to manage, test, and s
 - `f` Cycle level (`Info+`, `All (Debug)`, `Warn+`, `Errors`)  ·  `/` Live filter  ·  `o` Newest/Oldest
 - `l` / `<CR>` Expand entry JSON details  ·  `y` Copy entry  ·  `e` Open log file  ·  `x` Clear tab
 
-## Chat Plugin Integration
+## Chat Plugin & ACP Integration
 
-- **CodeCompanion (v18 / v19 / v20):** Tools via `@{mcp}` or `@{server}`, resources via `#{mcp:server:name}`, prompts via `/mcp:prompt`
+- **CodeCompanion (v18 / v19 / v20):** HTTP chats get `@{mcp}` / `@{server}`, `#{mcp:server:name}`, `/mcp:prompt`; **v20 ACP adapters** (Gemini CLI, Claude Code, Codex, OpenCode, etc.) automatically receive the live per-Neovim MCP bridge (`acp = true` by default)
+- **Built-in Neovim Native Server:** Live editor & LSP tools (`get_editor_state`, `get_buffer`, `get_diagnostics`, `lsp_query`, `open_location`) plus file/terminal tools and prompts (`fix_diagnostics`, `review_unsaved`, `explain_cursor`)
 - **Avante:** Exposes `use_mcp_tool` and `access_mcp_resource` automatically when enabled
 - **CopilotChat:** Registers enabled MCP tools and resources into chat context
-- **Native Lua Servers:** Create custom Neovim-native MCP servers directly from **Auto-create Server** in the Hub (`H`) view
+- **Native Lua Servers:** Create custom Neovim-native MCP servers directly from **Auto-create Server** in the Hub (`H`) view — also exposed to ACP agents via the Neovim bridge
 
 ## Community & Support
 
@@ -162,7 +163,7 @@ MCPHub pairs **mcphub.nvim 7.1.0** with **mcp-hub 5.1.0** to manage, test, and s
 ]]
 
 local SECURITY_CONTENT = [[
-# Workspaces & Security (7.1.0 / 5.1.0)
+# Workspaces & Security (7.2.0 / 5.1.0)
 
 ## Paired Local Authentication
 
@@ -170,6 +171,13 @@ local SECURITY_CONTENT = [[
 - Editor management APIs (`/api/*`) and external MCP endpoints (`/mcp`, legacy `/messages`) use **separate credential roles**.
 - Token files, `oauth-storage.json`, `workspaces.json`, and debug logs are created with `0600` permissions and redact bearer tokens and OAuth secrets automatically.
 - The global hub process runs with its working directory isolated to `stdpath("state")/mcphub/global` (`0700`) so untrusted repositories cannot hijack `node_modules` while `${CWD}` still resolves to your active project.
+- When upgrading `mcp-hub` within the same major version (e.g. `5.0.0` → `5.1.0`), an idle local hub with zero connected clients is safely restarted automatically so you don't have to kill stale daemons manually.
+
+## Per-Neovim Private IPC Bridge (ACP / Native)
+
+- The optional Neovim MCP bridge creates a dedicated `0600` Unix socket in a `0700` per-user directory (`/tmp/mcphub-<uid>/b-<pid>-<nonce>.sock`; named pipe on Windows) and **never exposes** `vim.v.servername` (Neovim's Lua/RPC socket).
+- The default `bridge.preset = "acp"` exposes live Neovim editor/LSP tools (`get_editor_state`, `get_buffer`, `get_diagnostics`, `lsp_query`, `open_location`) plus your custom native & external MCP servers, while hiding redundant/high-privilege `neovim__execute_lua`, `neovim__execute_command`, and duplicate file tools from agents that already have their own shell. Set `bridge.preset = "full"` to expose every tool.
+- Set `bridge.approval = "mcphub"` if you want MCPHub's own confirmation dialog on top of the ACP agent's permission prompt (default is `"delegate"` to avoid double prompts).
 
 ## Opt-In Project Workspaces
 
@@ -199,9 +207,9 @@ require("mcphub").setup({
 ]]
 
 local REMOTE_CONTENT = [[
-# External Clients & Remote Hubs
+# External Clients, ACP & Remote Hubs
 
-Run `:MCPHubClientConfig` at any time to open the 2-tab client configuration popup (`<Tab>` / `1` / `2` to switch tabs, `Y` to copy to clipboard, `N` to yank).
+Run `:MCPHubClientConfig` at any time to open the 3-tab client configuration popup (`<Tab>` / `1` / `2` / `3` to switch tabs, `Y` to copy to clipboard, `N` to yank).
 
 ## 1. Local Clients — Stdio Bridge (Recommended Same-Machine)
 
@@ -233,7 +241,14 @@ Run `:MCPHubClientConfig` at any time to open the 2-tab client configuration pop
 }
 ```
 
-## 3. Connecting Neovim to a Remote Hub
+## 3. ACP Agents & Standalone CLIs — Live Neovim Bridge (Tab 3)
+
+- Give ACP agents (Gemini CLI, Claude Code, Codex, OpenCode) or standalone terminal CLIs access to **this Neovim instance's live buffers, LSP, diagnostics, and native Lua servers** — alongside your `servers.json` servers — with zero npm dependencies.
+- **CodeCompanion v20 ACP:** Works automatically with `acp = true` (default) in your CodeCompanion `mcphub` extension options. No manual copy-paste required.
+- **Other ACP clients / standalone CLIs:** Open **Tab 3 (`3 Neovim Bridge (ACP / Native)`)** in `:MCPHubClientConfig` (works even without `mcp-hub` running for native-only setups) or call `require("mcphub").acp_server()` in Lua.
+- **Gemini CLI note:** `gemini --acp` silently skips all MCP servers in untrusted folders. Run `gemini` interactively once in your project directory to trust it (stored in `~/.gemini/trustedFolders.json`) — MCPHub also warns you if an untrusted folder prevents connection.
+
+## 4. Connecting Neovim to a Remote Hub
 
 - Configure `server_url` and an auth file (or header) in `setup()`:
 
@@ -247,7 +262,7 @@ require("mcphub").setup({
 ```
 
 - Existing local hubs connecting outward to remote MCP servers (e.g. GitHub, Notion, Linear) do **not** need a gateway — just configure their URL in `servers.json` as usual.
-- See `:help mcphub.nvim-configuration` for full remote & gateway options.
+- See `:help mcphub.nvim-configuration` and `:help mcphub.nvim-extensions-acp-and-neovim-bridge` for full options.
 ]]
 
 function HelpView:render()

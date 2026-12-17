@@ -17,7 +17,7 @@
 
 <br />
 
-MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers into Neovim with a fast interactive UI (`:MCPHub`), a shared local backend ([`mcp-hub`](https://github.com/ravitemer/mcp-hub)), built-in Lua native servers, and first-class integrations for **CodeCompanion**, **Avante**, and **CopilotChat**.
+MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers into Neovim with a fast interactive UI (`:MCPHub`), a shared local backend ([`mcp-hub`](https://github.com/ravitemer/mcp-hub)), built-in live Neovim/LSP native tools, a zero-dependency **ACP & Neovim MCP Bridge**, and first-class integrations for **CodeCompanion** (HTTP & ACP), **Avante**, and **CopilotChat**.
 
 ![MCP Hub Neovim UI](https://github.com/user-attachments/assets/7c299fbd-4820-4065-8b07-50db66179d3d)
 
@@ -25,11 +25,12 @@ MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 
 
 ## Why MCP Hub?
 
-- **One Hub, Every Neovim & External Client** — Multiple Neovim instances share a single local `mcp-hub` daemon with automatic lifecycle management and real-time sync. Connect Claude Desktop, Codex CLI, Cursor, or VS Code via `:MCPHubClientConfig` (Stdio Bridge or Direct Streamable HTTP on `/mcp`).
-- **Full MCP `2025-11-25` Transport & Auth Coverage** — Local `stdio`, remote `streamable-http` and `sse`, OAuth 2.1 + PKCE (dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks), custom headers, `nextCursor` pagination, `resource_link`, `structuredContent`, and universal `${VAR}` / `${cmd: ...}` / VS Code `.vscode/mcp.json` variable resolution.
-- **Zero External Plugin Dependencies & Interactive UI** — Built purely on Neovim `>= 0.10` APIs (no `plenary.nvim` required), with optional lazy startup (`auto_start = false`), server-side `enabled_tools`/`disabled_tools` glob filtering, live Marketplace search, 3-tab **Logs & Issues**, and customizable icons (`ui.use_nerd_fonts = false`).
+- **One Hub, Every Neovim, ACP Agent & External Client** — Multiple Neovim instances share a single local `mcp-hub` daemon with automatic lifecycle management and real-time sync. Connect **ACP agents** (`codex`, `claude_code`, `gemini_cli`, `opencode`), Claude Desktop, Cursor, or VS Code via `:MCPHubClientConfig` (**Stdio Bridge**, **Direct Streamable HTTP**, or **Neovim Bridge**).
+- **Live Neovim & LSP Superpowers for ACP Agents** — A zero-dependency private `0600` IPC bridge (~16 ms `nvim -l` relay, never exposes `vim.v.servername`) auto-attaches to CodeCompanion v20 ACP adapters, giving external coding agents live editor state (`get_editor_state`), unsaved in-memory buffers (`get_buffer`), real-time LSP diagnostics (`get_diagnostics`), semantic LSP navigation (`lsp_query` for definitions/references/hover/symbols), cursor/quickfix jumping (`open_location`), interactive diff `edit_file`, and all active MCPHub servers.
+- **Full MCP `2025-11-25` Transport & Auth Coverage** — Local `stdio`, remote `streamable-http` and `sse`, OAuth 2.1 + PKCE (dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks), custom headers, `nextCursor` pagination, `resource_link`, `structuredContent`, uniform tool `title`/`annotations`, and universal `${VAR}` / `${cmd: ...}` / VS Code `.vscode/mcp.json` variable resolution.
+- **Zero External Plugin Dependencies & Interactive UI** — Built purely on Neovim `>= 0.10` APIs (no `plenary.nvim` required), with optional lazy startup (`auto_start = false`), seamless idle local hub upgrades, server-side `enabled_tools`/`disabled_tools` glob filtering, live Marketplace search, 3-tab **Logs & Issues**, and customizable icons (`ui.use_nerd_fonts = false`).
 - **Security-First Design (`7.x`)** — Local hubs bind exclusively to `127.0.0.1` with paired per-process `0600` authentication tokens (`local-auth-v1`). Project-local configs are opt-in (`workspace.enabled = true`) and reviewed in full with SHA-256 pinning before loading.
-- **Built-in & Custom Lua Native Servers** — Includes the built-in **Neovim** server (interactive diff `edit_file`, files, LSP diagnostics, terminal) and **MCPHub** server, plus a simple Lua API to write native MCP servers that work across every chat plugin.
+- **Built-in & Custom Lua Native Servers** — Includes the built-in **Neovim** server (live editor state, unsaved buffers, LSP diagnostics & queries, interactive diff `edit_file`, files, terminal, and `fix_diagnostics`/`review_unsaved`/`explain_cursor` prompts) and **MCPHub** server, plus a simple Lua API to write native MCP servers that work across every HTTP and ACP chat client.
 
 ---
 
@@ -59,7 +60,7 @@ Keeps the exact matching [`mcp-hub`](https://github.com/ravitemer/mcp-hub) CLI p
 
 ### Option 2: Global `mcp-hub` CLI
 
-Install the matching `mcp-hub` release (`5.1.0` pairs with `mcphub.nvim` `7.1.0`):
+Install the matching `mcp-hub` release (`5.1.0` pairs with `mcphub.nvim` `7.2.0`):
 
 ```bash
 npm install -g mcp-hub@5.1.0
@@ -83,7 +84,7 @@ Run `:checkhealth mcphub` to verify your installation, then open the UI with `:M
 | Command | Description |
 |---------|-------------|
 | `:MCPHub` | Open the interactive MCP Hub interface (Servers, Marketplace, Config, Logs, Help) |
-| `:MCPHubClientConfig` | Preview and copy ready-to-paste client configs (Stdio Bridge or Direct Streamable HTTP) |
+| `:MCPHubClientConfig` | Preview and copy client configs (1: Stdio Bridge, 2: Direct Streamable HTTP, 3: Live Neovim Bridge) |
 | `:MCPHubForgetWorkspace [path]` | Clear a saved Allow/Deny decision for a project config file |
 | `:checkhealth mcphub` | Verify Neovim, Node.js, CLI compatibility, local auth, and active hub health |
 
@@ -106,13 +107,14 @@ require("codecompanion").setup({
                 show_result_in_chat = true,
                 make_vars = true,               -- MCP resources as #{mcp:server:name} editor context
                 make_slash_commands = true,     -- MCP prompts as /mcp:prompt_name slash commands
+                acp = true,                     -- Auto-attach live Neovim + MCPHub bridge to ACP adapters
             },
         },
     },
 })
 ```
 
-See the [CodeCompanion Integration Guide](https://ravitemer.github.io/mcphub.nvim/extensions/codecompanion).
+See the [CodeCompanion Integration Guide](https://ravitemer.github.io/mcphub.nvim/extensions/codecompanion) and [ACP & Neovim Bridge Guide](https://ravitemer.github.io/mcphub.nvim/extensions/acp).
 
 </details>
 
@@ -175,8 +177,9 @@ See the [CopilotChat Integration Guide](https://ravitemer.github.io/mcphub.nvim/
 | | [STDIO](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) | ✅ | Local MCP servers + external client bridge (`mcp-hub --stdio`) |
 | | [OAuth 2.1 + PKCE](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) | ✅ | Dynamic registration, static `clientId`/`clientSecret`, `clientMetadataUrl`, custom loopback callbacks |
 | | Custom Headers | ✅ | API keys and bearer tokens with `${}` / `${cmd:}` expansion |
-| **Chat Plugins** | | | |
-| | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | v18–v20 tools, server groups, `#{mcp:server:name}` context, `/mcp:` prompts, images |
+| **Chat Plugins & ACP** | | | |
+| | [ACP & Neovim Bridge](https://ravitemer.github.io/mcphub.nvim/extensions/acp) | ✅ | Zero-dep `0600` IPC bridge for Codex, Claude Code, Gemini CLI, OpenCode & standalone CLIs (live LSP, buffers, `edit_file` + all hub servers) |
+| | [CodeCompanion.nvim](https://github.com/olimorris/codecompanion.nvim) | ✅ | v18–v20 HTTP & ACP auto-attach, server groups, `#{mcp:server:name}` context, `/mcp:` prompts, images |
 | | [Avante.nvim](https://github.com/yetone/avante.nvim) | ✅ | Tools, resources, templates, `/mcp:` slash commands |
 | | [CopilotChat.nvim](https://github.com/CopilotC-Nvim/CopilotChat.nvim) | ✅ | Tools & resources as native functions |
 | **Security & Workspaces** | | | |

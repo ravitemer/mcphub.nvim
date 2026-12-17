@@ -15,6 +15,7 @@ Add MCP capabilities to [CodeCompanion.nvim](https://github.com/olimorris/codeco
 - **Resource Variables / Editor Context**: Utilize MCP resources using the `#` prefix (e.g., `#{mcp:neovim:Buffer}`, `#{mcp:github:issue_write_ui}`)
 - **Slash Commands**: Execute MCP prompts directly using `/mcp:prompt_name` slash commands
 - **Rich Media Support**: Supports 🖼 images and other media types as shown in the demo
+- **ACP Adapter Auto-Attach (v20+)**: Automatically attaches the live Neovim + MCPHub MCP bridge to ACP agents (`codex`, `claude_code`, `gemini_cli`, `opencode`, etc.) without affecting HTTP chats
 - **Real-time Updates**: Automatic updates in CodeCompanion when MCP servers change
 
 ## MCP Hub Extension
@@ -37,11 +38,35 @@ require("codecompanion").setup({
         make_vars = true,                -- Convert MCP resources to #variables for prompts
         -- MCP Prompts
         make_slash_commands = true,      -- Add MCP prompts as /slash commands
+        -- ACP Adapters (CodeCompanion v20+: codex, claude_code, gemini_cli, opencode, etc.)
+        acp = true,                      -- Auto-attach the live Neovim + MCPHub bridge to ACP adapters (set false to disable or pass a config table)
       }
     }
   }
 })
 ```
+
+## ACP Adapters (Codex, Claude Code, Gemini CLI, OpenCode)
+
+CodeCompanion's ACP adapters run external CLI agents in a subprocess, so Lua HTTP chat tools (`@{mcp}`, `@{neovim}`) are not sent to them. With `acp = true` (enabled by default in `extensions.mcphub`), `mcphub.nvim` automatically injects its zero-dependency **Neovim MCP Bridge** into resolved ACP adapters' `defaults.mcpServers`:
+
+- **Lazy & isolated:** The bridge only starts when you open or switch to an ACP chat — zero overhead for HTTP-only chats and never registers duplicate servers in `config.mcp.opts.default_servers`.
+- **Live Neovim + MCPHub access:** Gives your ACP agent live editor state, unsaved buffers, real-time LSP diagnostics & queries (`definition`, `references`, `hover`, `symbols`), cursor/quickfix jumping, interactive hunk-by-hunk `edit_file`, and all connected `servers.json` servers.
+- **Customize per setup:** Pass a table instead of `acp = true` to restrict adapters or tune bridge options:
+
+```lua
+acp = {
+  enabled = true,
+  adapters = { "codex", "gemini_cli", "claude_code" }, -- Optional allowlist
+  preset = "acp",       -- "acp" (default, hides redundant disk/shell tools) or "full"
+  servers = "all",      -- "all" | "native" | { "neovim", "github" }
+  approval = "delegate", -- "delegate" (ACP confirms; no double prompt) or "mcphub"
+  warn_untrusted = true, -- Warn once if gemini_cli skips MCP in an untrusted folder
+}
+```
+
+- **Manual adapter wiring:** You can also pass `require("mcphub").acp_server()` directly inside any custom adapter's `defaults.mcpServers`.
+- **Gemini CLI note:** `gemini --acp` silently skips MCP servers in untrusted folders; run `gemini` once in your workspace (or parent directory) and accept folder trust. See the full [ACP & Neovim Bridge Guide](/extensions/acp).
 
 ## Usage
 

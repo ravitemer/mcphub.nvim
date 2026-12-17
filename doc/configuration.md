@@ -29,6 +29,16 @@ All options are optional with sensible defaults. See below for each option in de
                 port_range = { min = 40000, max = 41000 }, -- Port range for generating unique workspace ports
                 get_port = nil, -- Optional function returning custom port number. Called when generating ports to allow custom port assignment logic
             },
+            bridge = {
+                enabled = false, -- Start private Neovim MCP bridge on setup(); also starts automatically on demand via acp_server() or :MCPHubClientConfig Tab 3
+                preset = "acp", -- "acp" (live editor/LSP/edit_file + external servers; hides redundant disk/shell tools) | "full"
+                servers = "all", -- "all" (native + external) | "native" | string[] (server allowlist)
+                exclude_servers = {}, -- Optional server names to hide from bridge clients
+                include_tools = nil, -- Optional glob allowlist matched against "<server>__<tool>" or "<tool>"
+                exclude_tools = {}, -- Optional glob denylist (e.g., { "neovim__edit_file" })
+                approval = "delegate", -- "delegate" (let ACP/CLI client confirm; keep edit_file interactive) | "mcphub"
+                startup_wait_ms = 2500, -- Max ms to wait on first list call while hub is still starting
+            },
 
             ---Chat-plugin related options-----------------
             auto_approve = false, -- Auto approve mcp tool calls
@@ -271,6 +281,40 @@ Project discovery is off by default. To keep using project files, set `workspace
 Omit `get_port` to keep automatic allocation. If you supply it, return a distinct port number for each workspace.
 
 See [Workspace Guide](/workspace) for detailed usage examples.
+
+### bridge
+
+Default:
+```lua
+{
+    bridge = {
+        enabled = false,
+        preset = "acp",
+        servers = "all",
+        exclude_servers = {},
+        include_tools = nil,
+        exclude_tools = {},
+        approval = "delegate",
+        startup_wait_ms = 2500,
+    },
+}
+```
+
+Configures the zero-dependency per-Neovim private IPC MCP bridge (`0600` Unix socket / Windows named pipe) used by **ACP agents** (`codex`, `claude_code`, `gemini_cli`, `opencode`) and standalone CLI clients via `:MCPHubClientConfig` Tab 3:
+
+- **`enabled`**: Start the bridge eagerly during `setup()`. Leave `false` (default) to start lazily on demand when an ACP chat opens, `require("mcphub").acp_server()` is called, or `:MCPHubClientConfig` opens.
+- **`preset`**:
+  - `"acp"` (default) — exposes live Neovim superpowers (`get_editor_state`, `get_buffer`, `get_diagnostics`, `lsp_query`, `open_location`, `edit_file`), `mcphub` tools, custom native Lua servers, and all connected external `servers.json` servers while hiding redundant disk/shell tools (`execute_lua`, `execute_command`, `read_file`, `read_multiple_files`, `write_file`, `find_files`, `list_directory`, `move_item`, `delete_items`).
+  - `"full"` — exposes every enabled tool from all included servers.
+- **`servers`**: `"all"` (native + external), `"native"` (only Lua native servers, no `mcp-hub` daemon required), or an explicit array of server names (e.g., `{ "neovim", "github" }`).
+- **`exclude_servers`**: Array of server names to hide from bridge clients.
+- **`include_tools` / `exclude_tools`**: Optional `*`/`?` glob lists matched against both `<server>__<tool>` and `<tool>` (applied on top of `servers.json`'s `enabled_tools`/`disabled_tools`).
+- **`approval`**:
+  - `"delegate"` (default) — lets the calling ACP/CLI client handle standard tool confirmations (no double-prompting), keeps interactive diff tools (`edit_file`) interactive in Neovim unless auto-approved, and still honors custom `auto_approve` error denials.
+  - `"mcphub"` — shows `mcphub.nvim`'s own confirmation popup and evaluates `autoApprove` / `ga` on every bridge tool call.
+- **`startup_wait_ms`**: Maximum milliseconds to wait (non-blocking) on the first `tools/list` / `resources/list` / `prompts/list` if `mcp-hub` is still starting; falls back cleanly to live Native Lua servers if the hub is unavailable.
+
+See the [ACP & Neovim Bridge Guide](/extensions/acp) for full setup examples.
 
 ## Chat-Plugin Related Options
 

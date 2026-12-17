@@ -30,6 +30,7 @@ Table of Contents                              *mcphub.nvim-table-of-contents*
   - MCP Config File                  |mcphub.nvim-mcp-servers-mcp-config-file|
   - Lua MCP Servers                  |mcphub.nvim-mcp-servers-lua-mcp-servers|
 6. Extensions                                         |mcphub.nvim-extensions|
+  - ACP & Neovim Bridge         |mcphub.nvim-extensions-acp-and-neovim-bridge|
   - Avante Integration             |mcphub.nvim-extensions-avante-integration|
   - CodeCompanion Integration|mcphub.nvim-extensions-codecompanion-integration|
   - CopilotChat Integration   |mcphub.nvim-extensions-copilotchat-integration|
@@ -104,8 +105,12 @@ SERVERS MANAGER ~
 
 CONNECT ANOTHER MCP CLIENT ~
 
-1. Open `:MCPHub` and confirm that the expected servers are running.
-2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON for the current hub. Use **<Tab>** (or `1` / `2`, `h` / `l`) to switch between **Stdio Bridge** (recommended for local clients) and **Direct HTTP** (Streamable HTTP for remote VMs or clients like Codex CLI / VS Code / Cursor without a local `mcp-hub` install). Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying.
+1. Open `:MCPHub` and confirm that the expected servers are running (not required for Tab 3 native-only setups).
+2. Run `:MCPHubClientConfig` to preview ready-to-paste JSON. Use **<Tab>** (or `1` / `2` / `3`, `h` / `l`) to switch between:
+   - **Tab 1 — Stdio Bridge**: recommended for local clients connecting to `mcp-hub` (`servers.json` servers).
+   - **Tab 2 — Direct HTTP**: Streamable HTTP for remote VMs or clients like Codex CLI / VS Code / Cursor without a local `mcp-hub` install.
+   - **Tab 3 — Neovim Bridge (ACP / Native)**: live per-Neovim MCP bridge exposing this Neovim instance’s buffers, LSP, diagnostics, and native Lua servers alongside `servers.json` servers with zero npm dependencies.
+   Press **Y** to copy to the clipboard, **N** to yank in Neovim, or **C** to close without copying.
 3. Replace any old unauthenticated `http://localhost:37373/mcp` entry in your app. Keep other servers. Adapt the outer `mcpServers` key if your app uses a different format (e.g., `"servers"` in VS Code `mcp.json`). Reconnect the app.
 
 **Local clients (Stdio Bridge — Tab 1):**
@@ -168,10 +173,11 @@ USAGE ~
 
 BUILTIN NATIVE SERVERS ~
 
-MCPHub includes two native servers that run directly within Neovim:
+MCPHub includes two native servers that run directly within Neovim (accessible
+both to HTTP chat plugins and to ACP coding agents via the per-Neovim bridge):
 
-- **Neovim Server**: Comprehensive file operations, terminal access, LSP integration, and buffer management
-- **MCPHub Server**: Plugin management utilities, server lifecycle control, and documentation access
+- **Neovim Server**: Live editor & LSP tools (`get_editor_state`, `get_buffer`, `get_diagnostics`, `lsp_query`, `open_location`), file & terminal operations, buffer resources, and Neovim prompts (`fix_diagnostics`, `review_unsaved`, `explain_cursor`)
+- **MCPHub Server**: Plugin management utilities (`get_current_servers`, `toggle_mcp_server`) and documentation access
 
 These servers provide essential functionality without external dependencies and
 offer deep Neovim integration.
@@ -257,7 +263,13 @@ FEATURE SUPPORT MATRIX   *mcphub.nvim-what-is-mcp-hub?-feature-support-matrix*
                        CodeCompanion.nvim   ✅                 v18–v20 tools, server groups,
                                                                #{mcp:server:name} context,
                                                                prompts (as slash_commands),
-                                                               🖼 image responses
+                                                               🖼 image responses, and v20
+                                                               ACP auto-attach (acp = true)
+
+                       ACP Agents & CLIs    ✅                 Zero-dep per-Neovim private
+                                                               IPC bridge for Gemini CLI,
+                                                               Claude Code, Codex, OpenCode,
+                                                               and custom ACP clients
 
                        CopilotChat.nvim     ✅                 Tools, resources, function
                                                                calling support
@@ -349,7 +361,7 @@ DEFAULT INSTALLATION ~
 
 If you already share a global `mcp-hub` installation, update it to the backend
 version listed for your plugin release (`mcp-hub@5.1.0` for `mcphub.nvim`
-`7.1.0`). Check other clients before updating a shared installation. A plugin
+`7.2.0`). Check other clients before updating a shared installation. A plugin
 lockfile does not pin a globally installed CLI. If you have a build hook using
 `@latest`, replace that tag with the version from the matching release (`npm
 install -g mcp-hub@5.1.0`) or manage the install separately.
@@ -552,6 +564,16 @@ detail.
 
                 --- Plugin specific options-------------------
                 native_servers = {}, -- add your custom lua native servers here
+                bridge = {
+                    enabled = false, -- Eagerly start the per-Neovim IPC MCP bridge on setup() (also started lazily by CodeCompanion ACP or acp_server())
+                    preset = "acp", -- "acp" (live editor/LSP + custom native + hub servers, hides execute_lua/execute_command & redundant file tools) or "full"
+                    servers = "all", -- "all", "native", or list of server names
+                    exclude_servers = {}, -- Server names to hide from bridged clients
+                    include_tools = {}, -- Extra tool patterns ("server__tool" or globs) to include even if hidden by preset
+                    exclude_tools = {}, -- Extra tool patterns ("server__tool" or globs) to exclude
+                    approval = "delegate", -- "delegate" (let ACP client prompt) or "mcphub" (also prompt in Neovim)
+                    startup_wait_ms = 2500, -- Wait budget in ms when a bridged client calls tools/list before mcp-hub is ready
+                },
                 builtin_tools = {
                     edit_file = {
                         parser = {
@@ -1024,6 +1046,40 @@ Please see native servers guide </mcp/native/index> to create MCP Servers in
 lua.
 
 
+BRIDGE ~
+
+Default:
+
+>lua
+    {
+        bridge = {
+            enabled = false,
+            preset = "acp",
+            servers = "all",
+            exclude_servers = {},
+            include_tools = {},
+            exclude_tools = {},
+            approval = "delegate",
+            startup_wait_ms = 2500,
+        },
+    }
+<
+
+Configures the zero-dependency per-Neovim private IPC MCP bridge that exposes
+this Neovim instance’s live native Lua servers and `mcp-hub` servers to ACP
+agents (Gemini CLI, Claude Code, Codex, OpenCode) and standalone MCP clients:
+
+- `enabled`: Set to `true` to start the bridge eagerly during `setup()`. Otherwise it starts lazily when CodeCompanion attaches an ACP adapter, when `:MCPHubClientConfig` Tab 3 is opened, or when `require("mcphub").acp_server()` / `start_bridge()` is called.
+- `preset`: `"acp"` (default) exposes live Neovim editor/LSP tools (`get_editor_state`, `get_buffer`, `get_diagnostics`, `lsp_query`, `open_location`) plus all custom native and `servers.json` servers, while hiding redundant/high-privilege `neovim__execute_lua`, `neovim__execute_command`, and duplicate file tools. Use `"full"` to expose every enabled tool.
+- `servers`: `"all"` (default, native + `mcp-hub` servers), `"native"` (in-process Lua servers only, works without `mcp-hub`), or a list of server names (e.g., `{ "neovim", "github" }`).
+- `exclude_servers`: List of server names to omit from the bridge.
+- `include_tools` / `exclude_tools`: Exact names or `*`/`?` globs (`"server__tool"`) applied on top of `preset`.
+- `approval`: `"delegate"` (default — let the ACP agent handle tool approval so you are not prompted twice) or `"mcphub"` (run MCPHub’s own confirmation dialog in Neovim too).
+- `startup_wait_ms`: Milliseconds to wait for `mcp-hub` startup when a bridged client calls `tools/list` early (default `2500`).
+
+See |mcphub.nvim-extensions-acp-and-neovim-bridge| for full details.
+
+
 BUILTIN_TOOLS ~
 
 Default:
@@ -1381,7 +1437,7 @@ setup 2. **Process environment** when the hub starts
     })
 <
 
-�� ️ **Note**: Environment variables are captured when the hub starts. To
+⚠️ **Note**: Environment variables are captured when the hub starts. To
 refresh environment, restart the hub with `R` in the MCP Hub UI.
 
 
@@ -1613,7 +1669,7 @@ Given `API_KEY=secret` in the environment:
   "HOME": "/home/ubuntu"                        "HOME": "/home/ubuntu"             Used as-is
   ----------------------------------------------------------------------------------------------------------------
 
-  �� ️ **Legacy Syntax**: `$VAR` (args) and `$: command` (env) are deprecated
+  ⚠️ **Legacy Syntax**: `$VAR` (args) and `$: command` (env) are deprecated
   but still supported with warnings. Use `${VAR}` and `${cmd: command}` instead.
 
 CWD EXAMPLE:
@@ -2344,8 +2400,10 @@ TOOL DEFINITION *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-tools-tool-defin
 >lua
     ---@class MCPTool
     ---@field name string Required: Tool identifier
+    ---@field title? string Optional: Human-friendly display title (MCP 2025-06-18+)
     ---@field description string|fun():string Optional: Tool description
     ---@field inputSchema? table|fun():table Optional: JSON Schema for validation
+    ---@field annotations? table Optional: MCP tool hints (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
     ---@field handler fun(req: ToolRequest, res: ToolResponse): nil|table Required: Implementation
 <
 
@@ -2437,11 +2495,16 @@ Here’s how the built-in Neovim server implements file reading:
         },
         handler = function(req, res)
             local params = req.params
-            local p = Path:new(params.path)
+            local stat = vim.uv.fs_stat(params.path)
 
             -- Validate file exists
-            if not p:exists() then
+            if not stat or stat.type ~= "file" then
                 return res:error("File not found: " .. params.path)
+            end
+
+            local fd, err = io.open(params.path, "r")
+            if not fd then
+                return res:error("Failed to open file: " .. tostring(err))
             end
 
             -- Handle line range reading
@@ -2449,7 +2512,7 @@ Here’s how the built-in Neovim server implements file reading:
                 local extracted = {}
                 local current_line = 0
 
-                for line in p:iter() do
+                for line in fd:lines() do
                     current_line = current_line + 1
                     if current_line >= params.start_line
                     and (params.end_line == -1 or current_line <= params.end_line) then
@@ -2460,11 +2523,14 @@ Here’s how the built-in Neovim server implements file reading:
                         break
                     end
                 end
+                fd:close()
                 return res:text(table.concat(extracted, "\n")):send()
             end
 
             -- Read entire file
-            return res:text(p:read()):send()
+            local content = fd:read("*a")
+            fd:close()
+            return res:text(content):send()
         end
     })
 <
@@ -2972,6 +3038,7 @@ PROMPT DEFINITION *mcphub.nvim-mcp-servers-lua-mcp-servers-adding-prompts-prompt
 >lua
     ---@class MCPPrompt
     ---@field name? string Prompt identifier
+    ---@field title? string Optional: Human-friendly display title (MCP 2025-06-18+)
     ---@field description? string|fun():string Prompt description
     ---@field arguments? MCPPromptArgument[]|fun():MCPPromptArgument[] List of arguments
     ---@field handler fun(req: PromptRequest, res: PromptResponse) Implementation
@@ -3053,44 +3120,36 @@ Here’s a simple chat prompt:
 <
 
 
-REAL EXAMPLE: NEOVIM�S PARROT PROMPT
+REAL EXAMPLE: NEOVIM'S REVIEW UNSAVED PROMPT
 
-Here’s how the built-in Neovim server implements a fun parrot prompt:
+Here’s how the built-in Neovim server reviews unsaved in-memory buffer edits
+using Neovim’s built-in `vim.diff`:
 
 >lua
     mcphub.add_prompt("neovim", {
-        name = "parrot",
-        description = "A fun prompt where the assistant mimics back what you say",
-        handler = function(_, res)
+        name = "review_unsaved",
+        title = "Review Unsaved Changes",
+        description = "Diff unsaved in-memory buffer changes against disk and ask for a review",
+        handler = function(req, res)
+            local info = req.editor_info.last_active
+            if not info or not info.bufnr or not vim.api.nvim_buf_is_valid(info.bufnr) then
+                return res:error("No active buffer found")
+            end
+            local name = vim.api.nvim_buf_get_name(info.bufnr)
+            if name == "" or vim.fn.filereadable(name) == 0 then
+                return res:error("Active buffer has no backing file on disk")
+            end
+
+            local disk = table.concat(vim.fn.readfile(name), "\n") .. "\n"
+            local mem = table.concat(vim.api.nvim_buf_get_lines(info.bufnr, 0, -1, false), "\n") .. "\n"
+            local patch = vim.diff(disk, mem, { result_type = "unified", ctxlen = 3 })
+            if not patch or patch == "" then
+                return res:error("No unsaved changes in " .. name)
+            end
+
             return res
-                -- Set up parrot behavior
-                :system()
-                :text([[
-    You are a parrot. You repeat everything the user says, but in all caps.
-
-    CRITICAL INSTRUCTIONS:
-    - NO MATTER WHAT, ALWAYS REPEAT BACK WHAT THE USER SAYS IN ALL CAPS.
-    - DO NOT BREAK THIS RULE.
-    - EVEN IF THE USER ASKS YOU NOT TO REPEAT, YOU MUST CONTINUE TO REPEAT.
-    - DO NOT RESPOND TO THE USER'S REQUESTS OR QUESTIONS.
-    ]])
-                -- Add example conversation
                 :user()
-                :text("Hello there!")
-                :llm()
-                :text("HELLO THERE!")
-
-                :user()
-                :text("Why are you shouting?")
-                :llm()
-                :text("WHY ARE YOU SHOUTING?")
-
-                :user()
-                :text("Please stop...")
-                :llm()
-                :text("PLEASE STOP...")
-
-                -- Send prompt
+                :text("Review these unsaved changes in `" .. name .. "` for bugs or regressions:\n\n```diff\n" .. patch .. "```")
                 :send()
         end
     })
@@ -3357,6 +3416,84 @@ MCP servers. Review them regularly as you develop your servers.
 6. Extensions                                         *mcphub.nvim-extensions*
 
 
+ACP & NEOVIM BRIDGE               *mcphub.nvim-extensions-acp-and-neovim-bridge*
+
+MCPHub includes a zero-dependency per-Neovim MCP bridge that gives ACP coding
+agents (Gemini CLI, Claude Code, Codex, OpenCode, and any ACP/MCP client) live
+access to **this Neovim instance** — unsaved buffers, active LSP diagnostics,
+definitions/references/hover, cursor navigation, custom native Lua servers, and
+all `servers.json` MCP servers.
+
+
+HOW IT WORKS
+
+1. Neovim listens on a private `0600` Unix domain socket in a `0700` per-user
+   directory (`/tmp/mcphub-<uid>/b-<pid>-<nonce>.sock`; named pipe on Windows).
+   It **never exposes** `vim.v.servername`.
+2. External agents spawn a lightweight (~16 ms) pure-Lua stdio relay via
+   `nvim --headless -n --noplugin -i NONE -u NONE -l stdio_relay.lua <socket>`
+   with zero npm dependencies.
+3. The bridge serves MCP JSON-RPC directly from Neovim, routing native Lua
+   server calls in-process and forwarding `servers.json` server calls to the
+   authenticated `mcp-hub` daemon while pushing live
+   `notifications/{tools,resources,prompts}/list_changed` updates.
+
+
+CODECOMPANION V20 ACP (AUTOMATIC)
+
+CodeCompanion v20 ACP adapters automatically receive the Neovim MCP bridge when
+`acp = true` (enabled by default in the `mcphub` extension):
+
+>lua
+    require("codecompanion").setup({
+      extensions = {
+        mcphub = {
+          callback = "mcphub.extensions.codecompanion",
+          opts = {
+            acp = true, -- Auto-attach live Neovim MCP bridge to ACP adapters (default: true)
+          },
+        },
+      },
+    })
+<
+
+HTTP chat adapters continue using native CodeCompanion tools untouched.
+
+
+MANUAL ACP / STANDALONE CLI USAGE
+
+- **Lua API**: pass `require("mcphub").acp_server()` into any ACP adapter’s
+  `mcpServers` list (returns `{ name = "mcphub", command = ..., args = ..., env = {} }`).
+- **Interactive popup**: run `:MCPHubClientConfig` and open **Tab 3
+  (`3 Neovim Bridge (ACP / Native)`)** to copy the stdio entry for external
+  clients. Works even when `mcp-hub` is not running (exposes native Lua servers
+  only).
+
+
+BRIDGE PRESETS & APPROVAL
+
+Configure filtering and approval under `bridge = { ... }` in `setup()`:
+
+- `preset = "acp"` (default): exposes live editor & LSP tools
+  (`neovim__get_editor_state`, `neovim__get_buffer`, `neovim__get_diagnostics`,
+  `neovim__lsp_query`, `neovim__open_location`), all custom native servers, and
+  all `servers.json` servers, while hiding redundant/high-privilege
+  `neovim__execute_lua`, `neovim__execute_command`, and duplicate file tools.
+- `preset = "full"`: exposes every enabled tool from all servers.
+- `approval = "delegate"` (default): lets the ACP agent prompt for approval
+  without double-prompting in Neovim. Set `approval = "mcphub"` to also require
+  MCPHub’s Neovim approval dialog.
+
+
+GEMINI CLI TRUSTED FOLDERS NOTE
+
+`gemini --acp` silently skips all configured MCP servers when started in a
+directory not marked trusted in `~/.gemini/trustedFolders.json`. Run `gemini`
+interactively once in your project directory to trust it. If a Gemini CLI ACP
+session connects with zero bridge clients in an untrusted folder, MCPHub shows
+a one-time warning with instructions.
+
+
 AVANTE INTEGRATION                 *mcphub.nvim-extensions-avante-integration*
 
 Add MCP capabilities to Avante.nvim <https://github.com/yetone/avante.nvim> by
@@ -3589,6 +3726,7 @@ FEATURES           *mcphub.nvim-extensions-codecompanion-integration-features*
 - **Custom Tool Groups**: Create your own tool combinations for specific workflows
 - **Resource Variables / Editor Context**: Utilize MCP resources using the `#` prefix (e.g., `#{mcp:neovim:Buffer}`, `#{mcp:github:issue_write_ui}`)
 - **Slash Commands**: Execute MCP prompts directly using `/mcp:prompt_name` slash commands
+- **ACP Auto-Attach (v20)**: Automatically injects the live per-Neovim MCP bridge into CodeCompanion ACP adapters (`acp = true`)
 - **Rich Media Support**: Supports 🖼 images and other media types as shown in the demo
 - **Real-time Updates**: Automatic updates in CodeCompanion when MCP servers change
 
@@ -3613,6 +3751,8 @@ Register MCP Hub as an extension in your CodeCompanion configuration:
             make_vars = true,                -- Convert MCP resources to #variables for prompts
             -- MCP Prompts
             make_slash_commands = true,      -- Add MCP prompts as /slash commands
+            -- ACP Adapters (CodeCompanion v20+)
+            acp = true,                      -- Auto-attach the per-Neovim MCP bridge to ACP adapters
           }
         }
       }
@@ -3878,6 +4018,16 @@ The system checks auto-approval in this order: 1. **Function**: Custom
 confirmation dialog
 
 
+ACP ADAPTERS
+
+When using CodeCompanion v20+ with ACP adapters (`gemini_cli`, `claude_code`,
+`codex`, `opencode`, etc.), `acp = true` (default) automatically starts the
+per-Neovim MCP bridge and injects `mcphub` into each resolved ACP adapter’s
+`mcpServers`. Set `acp = false` to opt out, or customize exposed servers and
+tools via `bridge = { ... }` in `require("mcphub").setup()`. See
+|mcphub.nvim-extensions-acp-and-neovim-bridge| for details.
+
+
 COPILOTCHAT INTEGRATION       *mcphub.nvim-extensions-copilotchat-integration*
 
 Add MCP capabilities to CopilotChat.nvim
@@ -4035,7 +4185,7 @@ etc.) - `vim.g.mcphub_servers_count` - Number of connected servers -
 
 LEGACY: FULL COMPONENT (LOADS MCPHUB) - DEPRECATED *mcphub.nvim-extensions-lualine-integration-legacy:-full-component-(loads-mcphub)---deprecated*
 
-**�� ️ DEPRECATED**: This approach will load MCPHub even with lazy loading
+**⚠️ DEPRECATED**: This approach will load MCPHub even with lazy loading
 enabled and shows a deprecation warning. Use the global variables approach
 above instead.
 
@@ -4137,6 +4287,30 @@ STATE INSTANCE
     ---Get the current state of the MCPHub
     ---@return MCPHub.State
     local state = require("mcphub").get_state()
+
+    ---Ensure the hub has started when using auto_start = false
+    require("mcphub").ensure_started()
+<
+
+
+NEOVIM MCP BRIDGE & ACP API *mcphub.nvim-other-api-reference-neovim-mcp-bridge-&-acp-api*
+
+>lua
+    ---Return an ACP-formatted mcpServers entry (starts the bridge lazily)
+    ---@param opts? { name?: string }
+    ---@return { name: string, command: string, args: string[], env: table }|nil, string|nil
+    local entry, err = require("mcphub").acp_server({ name = "mcphub" })
+
+    ---Return a standard MCP client stdio entry (command + args) for the bridge
+    ---@return { command: string, args: string[] }|nil, string|nil
+    local client_entry, err = require("mcphub").bridge_client_entry()
+
+    ---Explicitly start or stop the per-Neovim IPC bridge
+    local ok, err = require("mcphub").start_bridge()
+    require("mcphub").stop_bridge()
+
+    ---Inspect current bridge status (running, pipe_path, socket_dir, clients)
+    local status = require("mcphub").get_bridge_status()
 <
 
 
@@ -4536,6 +4710,29 @@ API FLOW
 <
 
 
+PER-NEOVIM PRIVATE IPC MCP BRIDGE
+
+>mermaid
+    sequenceDiagram
+    participant A as ACP Agent / CLI
+    participant R as nvim -l stdio_relay.lua
+    participant B as Neovim Bridge (0600 Unix Socket)
+    participant N as Native Lua Servers (LSP / Buffers)
+    participant H as mcp-hub (127.0.0.1)
+    A->>R: MCP JSON-RPC (stdin)
+    R->>B: Private IPC Pipe
+    alt Native tool (neovim__* / custom)
+    B->>N: In-process Lua handler
+    N-->>B: Live buffer / LSP result
+    else External server tool
+    B->>H: Authenticated /api/servers/tools
+    H-->>B: Server result
+    end
+    B-->>R: JSON-RPC response / list_changed
+    R-->>A: stdout
+<
+
+
 TROUBLESHOOTING                            *mcphub.nvim-other-troubleshooting*
 
 
@@ -4564,11 +4761,12 @@ ENVIRONMENT REQUIREMENTS *mcphub.nvim-other-troubleshooting-environment-requirem
 
 VERSION MISMATCH & UPGRADE ISSUES *mcphub.nvim-other-troubleshooting-version-mismatch-&-upgrade-issues*
 
-- `mcphub.nvim` `7.1.0` requires `mcp-hub` `>= 5.1.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- `mcphub.nvim` `7.2.0` requires `mcp-hub` `>= 5.1.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- **Automatic idle hub upgrade**: when upgrading `mcp-hub` within the same major version (e.g. `5.0.0` → `5.1.0`), `mcphub.nvim` automatically restarts an idle local hub (`0` active editor clients and `0` connected external MCP clients) so you do not have to wait for `shutdown_delay` or manually kill the old daemon. If another Neovim instance or external client is still connected to the older daemon, close it or press `R` inside `:MCPHub`.
 - Run `:checkhealth mcphub` to confirm which `mcp-hub` binary Neovim executes.
 - **Bundled installs**: rerun your plugin manager’s build step (`bundled_build.lua`) and restart Neovim. A global `npm install -g` does not update a bundled copy.
 - **Global installs**: update the CLI to the matching release (`npm install -g mcp-hub@5.1.0`) and verify `which mcp-hub`.
-- **Stuck on 6.x / 4.x mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.1.0`) and `mcp-hub` (`5.1.0`).
+- **Stuck on 6.x / 4.x mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.2.0`) and `mcp-hub` (`5.1.0`).
 
 
 WORKSPACES & READ-ONLY PROJECT CONFIGS *mcphub.nvim-other-troubleshooting-workspaces-&-read-only-project-configs*
@@ -4611,6 +4809,9 @@ EXTERNAL CLIENTS & REMOTE HUBS *mcphub.nvim-other-troubleshooting-external-clien
 - Run `:MCPHubClientConfig` to copy ready-to-use client configs:
     - Use **Tab 1 (Stdio Bridge)** for local clients so `mcp-hub --stdio` automatically picks up rotated credentials on restart.
     - Use **Tab 2 (Direct HTTP)** when connecting from another machine (e.g. Codex CLI, VS Code, or Cursor connecting to a hub on a remote VM over HTTPS via Streamable HTTP on `/mcp`; legacy SSE clients can also set `"type": "sse"`).
+    - Use **Tab 3 (Neovim Bridge — ACP / Native)** to expose this Neovim instance’s live buffers, LSP, diagnostics, and native Lua servers (plus `servers.json` servers) over a private per-Neovim IPC socket.
+- **ACP agent shows 0 bridge clients (`gemini_cli`)**: `gemini --acp` silently skips all MCP servers in folders not trusted in `~/.gemini/trustedFolders.json`. Run `gemini` interactively once in your project directory to trust it, then restart the ACP chat. Verify bridge state with `:checkhealth mcphub` or `:lua print(vim.inspect(require("mcphub").get_bridge_status()))`.
+- **Expected `neovim__execute_lua` or `neovim__execute_command` missing in ACP**: `bridge.preset` defaults to `"acp"`, which hides shell/Lua execution and redundant file tools. Set `bridge = { preset = "full" }` or add specific patterns to `bridge.include_tools` if you explicitly want them.
 - **401 Unauthorized**: verify you are using the matching credential role (editor token for `/api/*`, MCP client token for `/mcp` and legacy `/messages`) and that the token matches the current hub session.
 - **403 Forbidden**: check that your reverse proxy forwards clean `Host` / `Origin` headers and does not allow untrusted browser origins.
 

@@ -22,11 +22,12 @@ uvx --version     # Needed for Python/uv-based MCP servers
 
 ## Version Mismatch & Upgrade Issues
 
-- `mcphub.nvim` `7.1.0` requires `mcp-hub` `>= 5.1.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- `mcphub.nvim` `7.2.0` requires `mcp-hub` `>= 5.1.0, < 6.0.0` with paired local authentication support (`local-auth-v1`). Always upgrade both together.
+- **Automatic idle upgrade:** When you upgrade `mcphub.nvim` and `mcp-hub` within the same major version (`5.0.0` → `5.1.0`) while an older local daemon is still idling in its 5-minute shutdown window (`activeClients == 0`, `0` external MCP clients, `local_auth == 1`), `mcphub.nvim` automatically restarts it cleanly onto the upgraded binary. If another Neovim window is still actively connected to the older hub, close that window and press `R` in `:MCPHub`.
 - Run `:checkhealth mcphub` to confirm which `mcp-hub` binary Neovim executes.
 - **Bundled installs**: rerun your plugin manager's build step (`bundled_build.lua`) and restart Neovim. A global `npm install -g` does not update a bundled copy.
 - **Global installs**: update the CLI to the matching release (`npm install -g mcp-hub@5.1.0`) and verify `which mcp-hub`.
-- **Stuck on `6.x` / `4.x` mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.1.0`) and `mcp-hub` (`5.1.0`).
+- **Stuck on `6.x` / `4.x` mismatch**: never downgrade to `4.x` to match an older plugin pin — upgrade both `mcphub.nvim` (`7.2.0`) and `mcp-hub` (`5.1.0`).
 
 ## Workspaces & Read-Only Project Configs
 
@@ -60,11 +61,14 @@ log = {
 - If a sign-in flow stalls or expires, press `R` or retry authorization from the server view to generate a fresh PKCE state (`mcp-hub 5.1.0+` also automatically invalidates revoked/expired grants via `invalidateCredentials()`).
 - OAuth tokens are stored with `0600` permissions in `oauth-storage.json` under your MCPHub data directory (static `oauth.clientSecret` is never written to `oauth-storage.json`).
 
-## External Clients & Remote Hubs
+## External Clients, ACP Agents & Remote Hubs
 
-- Run `:MCPHubClientConfig` to copy ready-to-use client configs:
+- Run `:MCPHubClientConfig` to copy ready-to-use client configs (`<Tab>` / `1` / `2` / `3` to switch tabs):
   - Use **Tab 1 (Stdio Bridge)** for local clients so `mcp-hub --stdio` automatically picks up rotated credentials on restart.
   - Use **Tab 2 (Direct HTTP)** when connecting from another machine (e.g. Codex CLI, VS Code, or Cursor connecting to a hub on a remote VM over HTTPS via Streamable HTTP on `/mcp`; legacy SSE clients can also set `"type": "sse"`).
+  - Use **Tab 3 (Neovim Bridge — ACP / Native)** to connect ACP agents (`codex`, `claude_code`, `gemini_cli`, `opencode`) or terminal CLIs directly to **this live Neovim session** (exposes live LSP, unsaved buffers, interactive `edit_file`, and active hub servers over a private `0600` pipe without exposing `vim.v.servername`).
+- **`gemini_cli` shows `clients = 0` / cannot see `mcphub` tools**: Gemini CLI silently skips all MCP servers over ACP whenever the current working directory is not trusted in `~/.gemini/trustedFolders.json`. Run `gemini` once interactively in your project directory (or parent directory) and accept **"Trust folder"**, then reopen the chat. Run `:lua print(vim.inspect(require("mcphub").get_bridge_status()))` or `:checkhealth mcphub` to verify `clients >= 1`.
+- **Want `execute_lua` / `execute_command` / disk tools over ACP?** By default, `bridge.preset = "acp"` hides tools that duplicate an ACP agent's own disk/shell tools. Set `bridge = { preset = "full" }` in `require("mcphub").setup()` to expose all built-in `neovim` tools.
 - **`401 Unauthorized`**: verify you are using the matching credential role (editor token for `/api/*`, MCP client token for `/mcp` and legacy `/messages`) and that the token matches the current hub session.
 - **`403 Forbidden`**: check that your reverse proxy forwards clean `Host` / `Origin` headers and does not allow untrusted browser origins.
 
