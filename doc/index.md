@@ -98,7 +98,7 @@ When `mcp-hub` runs on a remote VM behind an authenticating HTTPS reverse proxy 
 
 Only connect trusted clients. They can use the exposed tools. The local stdio bridge needs an already running hub and reads a fresh client credential (`<port>.mcp.header`) each time it starts, so you do not have to update tokens after restarts. Reconnect after a hub restart and check any interrupted operation before retrying it.
 
-For global or custom installs, make the matching `mcp-hub` executable available to the app. Custom command arguments are never exported. Bundled installs use a launcher in the plugin that follows the current bundle. Regenerate the entry if Node, the plugin location or the project port changes. See [remote hubs](/configuration#server_url) for gateway requirements and remote `server_url` setup.
+For global or custom installs, make the matching `mcp-hub` executable available to the app. Custom command arguments are never exported. Bundled installs use a launcher in the plugin that follows the current bundle. Regenerate the entry if Node, the plugin location or the project port changes. See [remote hubs](/configuration#server-url) for gateway requirements and remote `server_url` setup.
 
 ### Usage
 
