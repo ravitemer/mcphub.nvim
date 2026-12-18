@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.2.3] - 2026-12-19
+
+### Added
+
+- **Sponsor page**: New `/sponsor` page with Featured and Supporter plans, a preview of where sponsor logos appear, and a list of past sponsors.
+- **Docs sidebar sponsor card**: The featured sponsor's logo now follows light and dark mode. With no featured sponsor, the card links to the sponsor page.
+- **Sponsor placeholders in all three READMEs**: mcphub.nvim, mcp-hub and mcp-registry now share a `corporate-feature` slot near the top.
+
 ## [7.2.2] - 2026-12-18
 
 ### Fixed
