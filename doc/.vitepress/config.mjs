@@ -44,24 +44,14 @@ export default withMermaid(
     themeConfig: {
       sponsors: {
         enabled: true,
-        // Add active featured sponsor cards here; when empty, the CTA card below is shown.
-        // Example:
-        // {
-        //   href: "https://example.com",
-        //   image: "/mcphub.nvim/sponsors/example.png",
-        //   text: "Short tagline for the featured sponsor",
-        //   alt: "Example"
-        // }
+        // Add one featured card and up to three supporter logos. Use a transparent logo legible on white.
+        // { tier: "featured", name: "Company", logo: "/sponsors/company.svg",
+        //   href: "https://example.com", text: "A short description of the developer tool." }
         cards: [],
-        cta: {
-          href: "https://github.com/sponsors/ravitemer",
-          title: "Sponsor MCPHub",
-          text: "Support ongoing development and feature your brand to Neovim & AI developers.",
-          buttonText: "Become a Sponsor",
-        },
       },
       logo: "https://github.com/user-attachments/assets/5cdf9d69-3de7-458b-a670-5153a97c544a",
       nav: [
+        { text: "Sponsor", link: "/sponsor" },
         {
           text: `${version}`,
           items: [

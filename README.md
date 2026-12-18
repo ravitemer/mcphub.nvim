@@ -15,6 +15,9 @@
 
 </div>
 
+<!-- corporate-feature:start -->
+<!-- corporate-feature:end -->
+
 <br />
 
 MCP Hub brings [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers into Neovim with a fast interactive UI (`:MCPHub`), a shared local backend ([`mcp-hub`](https://github.com/ravitemer/mcp-hub)), built-in live Neovim/LSP native tools, a zero-dependency **ACP & Neovim MCP Bridge**, and first-class integrations for **CodeCompanion** (HTTP & ACP), **Avante**, and **CopilotChat**.
@@ -225,7 +228,9 @@ See the [CopilotChat Integration Guide](https://ravitemer.github.io/mcphub.nvim/
 
 ## 💜 Sponsors
 
-MCP Hub is free, open-source software built and maintained for the Neovim community. If MCP Hub saves you time, consider [sponsoring on GitHub](https://github.com/sponsors/ravitemer) — corporate sponsorship slots (README + documentation sidebar) are open!
+MCP Hub is free, open-source software built and maintained for the Neovim community. If MCP Hub saves you time, consider [sponsoring on GitHub](https://github.com/sponsors/ravitemer).
+
+[Monthly sponsorships for teams](https://ravitemer.github.io/mcphub.nvim/sponsor.html)
 
 <!-- sponsors -->
 <p align="center">
@@ -253,8 +258,6 @@ MCP Hub is free, open-source software built and maintained for the Neovim commun
   <a href="https://www.warp.dev" target="_blank"><img src="https://github.com/user-attachments/assets/fae9c70d-51de-43fa-af65-c82228ba67f9" height="50px" alt="Warp logo" /></a>
   &nbsp;&nbsp;
   <a href="https://dub.sh/composio-mcp" target="_blank"><img src="https://ravitemer.github.io/mcphub.nvim/sponsors/composio-logo.png" height="50px" alt="Composio logo" /></a>
-  &nbsp;&nbsp;
-  <a href="https://vapi.ai" target="_blank"><img src="https://github.com/user-attachments/assets/32b4d458-b2d1-484d-b096-dfb083b44c2c" height="50px" alt="Vapi logo" /></a>
 </p>
 
 ## 👏 Acknowledgements

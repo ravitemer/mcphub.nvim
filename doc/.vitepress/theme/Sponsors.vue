@@ -1,218 +1,49 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { computed } from 'vue'
+import { withBase } from 'vitepress'
+import { rankedPartners, type Partner } from './partners'
 
-interface SponsorCard {
-  href: string
-  image: string
-  text: string
-  alt: string
-}
-
-interface SponsorCta {
-  href: string
-  title?: string
-  text?: string
-  buttonText?: string
-}
-
-interface SponsorsConfig {
-  enabled?: boolean
-  cards?: SponsorCard[]
-  cta?: SponsorCta
-}
-
-const currentSponsorIndex = ref(0)
-let intervalId: ReturnType<typeof setInterval> | null = null
-const INTERVAL_DURATION = 10000 // Cycle every 10 seconds
-
-const props = defineProps<{
-  sponsors: SponsorsConfig
-}>()
-
-const sponsorCards = computed(() => props.sponsors?.cards || [])
-
-const displaySponsor = computed(() => {
-  if (sponsorCards.value.length === 0) {
-    return null
-  }
-  return sponsorCards.value[currentSponsorIndex.value]
-})
-
-const sponsorCta = computed<SponsorCta | null>(() => {
-  if (!props.sponsors?.cta) {
-    return null
-  }
-  return {
-    href: props.sponsors.cta.href || 'https://github.com/sponsors/ravitemer',
-    title: props.sponsors.cta.title || 'Sponsor MCPHub',
-    text: props.sponsors.cta.text || 'Support development and feature your brand to Neovim & AI developers.',
-    buttonText: props.sponsors.cta.buttonText || 'Become a Sponsor',
-  }
-})
-
-function startCycling() {
-  stopCycling()
-
-  if (sponsorCards.value.length > 1) {
-    intervalId = setInterval(() => {
-      currentSponsorIndex.value = (currentSponsorIndex.value + 1) % sponsorCards.value.length
-    }, INTERVAL_DURATION)
-  }
-}
-
-function stopCycling() {
-  if (intervalId) {
-    clearInterval(intervalId)
-    intervalId = null
-  }
-}
-
-onMounted(() => {
-  if (props.sponsors?.enabled) {
-    startCycling()
-  }
-})
-
-onUnmounted(() => {
-  stopCycling()
-})
+const props = defineProps<{ sponsors: { cards: Partner[] } }>()
+const featured = computed(() => rankedPartners(props.sponsors.cards).find(card => card.tier === 'featured'))
 </script>
 
 <template>
-  <div v-if="sponsors?.enabled && (displaySponsor || sponsorCta)" class="VpSponsorCard">
-    <Transition name="sponsor-fade" mode="out-in">
-      <div v-if="displaySponsor" :key="currentSponsorIndex" class="card-content">
-        <a :href="displaySponsor.href" target="_blank" rel="noopener">
-          <img :src="displaySponsor.image" :alt="displaySponsor.alt">
-        </a>
-        <a :href="displaySponsor.href" target="_blank" rel="noopener" class="carbon-text">
-          {{ displaySponsor.text }}
-        </a>
-        <a href="https://github.com/sponsors/ravitemer" target="_blank" rel="noopener" class="carbon-poweredby">
-          Featured Sponsor
-        </a>
-      </div>
-      <a
-        v-else-if="sponsorCta"
-        key="cta"
-        :href="sponsorCta.href"
-        target="_blank"
-        rel="noopener"
-        class="card-content cta-card"
-      >
-        <span class="cta-badge">♥ Open Source</span>
-        <span class="cta-title">{{ sponsorCta.title }}</span>
-        <span class="cta-text">{{ sponsorCta.text }}</span>
-        <span class="cta-button">{{ sponsorCta.buttonText }} →</span>
-      </a>
-    </Transition>
-  </div>
+  <aside class="support" aria-label="Project sponsors">
+    <a v-if="featured" class="partner" :href="featured.href" rel="sponsored noopener"
+      data-umami-event="Sponsor sidebar click" :data-umami-event-partner="featured.name">
+      <span class="label">Featured sponsor</span>
+      <img class="on-light" :src="withBase(featured.logo)" :alt="featured.name">
+      <img class="on-dark" :src="withBase(featured.logoDark || featured.logo)" :alt="featured.name">
+      <span class="text">{{ featured.text }}</span>
+    </a>
+    <a :href="withBase('/sponsor.html')" class="join">
+      <template v-if="!featured">
+        <strong>Sponsor MCPHub</strong>
+        <span>Help keep MCP tools working across Neovim and AI clients.</span>
+      </template>
+      <b>{{ featured ? 'Sponsor MCPHub' : 'See monthly plans' }}</b>
+    </a>
+  </aside>
 </template>
 
 <style scoped>
-.VpSponsorCard {
-  display: flex;
-  margin-top: 10px;
-  justify-content: center;
-  align-items: center;
-  padding: 20px 18px;
-  border-radius: 12px;
-  min-height: 180px;
-  text-align: center;
-  line-height: 18px;
-  font-size: 12px;
-  font-weight: 500;
-  background-color: var(--vp-carbon-ads-bg-color);
-  border: 1px solid var(--vp-c-divider);
-}
+.support { margin: 20px 0; font-size: 13px; line-height: 1.5; color: var(--vp-c-text-2); }
+.support a { display: block; border-radius: 10px; text-decoration: none; }
+.partner, .join:has(strong) { padding: 16px; border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-soft); }
+.partner { color: var(--vp-c-text-2); transition: border-color .2s; }
+.partner:hover { border-color: var(--vp-c-brand-1); }
+.partner img { display: block; width: 100%; max-height: 34px; object-fit: contain; object-position: left; margin: 12px 0 10px; }
+.on-dark { display: none !important; }
+.label { display: block; font-size: 12px; color: var(--vp-c-text-3); }
+.text { display: block; color: var(--vp-c-text-1); }
+.join strong { display: block; color: var(--vp-c-text-1); font-size: 15px; margin-bottom: 4px; }
+.join b { display: block; margin-top: 8px; color: var(--vp-c-brand-1); font-weight: 600; }
+.join:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.partner + .join { margin-top: 6px; padding: 0 2px; }
+</style>
 
-.VpSponsorCard :deep(img) {
-  margin: 0 auto;
-  border-radius: 6px;
-}
-
-.VpSponsorCard :deep(.carbon-text) {
-  display: block;
-  margin: 0 auto;
-  padding-top: 12px;
-  color: var(--vp-carbon-ads-text-color);
-  transition: color 0.2s;
-}
-
-.VpSponsorCard :deep(.carbon-text:hover) {
-  color: var(--vp-carbon-ads-hover-text-color);
-}
-
-.VpSponsorCard :deep(.carbon-poweredby) {
-  display: block;
-  padding-top: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--vp-carbon-ads-poweredby-color);
-  text-transform: uppercase;
-  transition: color 0.2s;
-}
-
-.VpSponsorCard :deep(.carbon-poweredby:hover) {
-  color: var(--vp-carbon-ads-hover-poweredby-color);
-}
-
-.card-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-}
-
-.cta-card {
-  gap: 8px;
-  text-decoration: none;
-}
-
-.cta-badge {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--vp-c-brand-1);
-}
-
-.cta-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--vp-c-text-1);
-}
-
-.cta-text {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--vp-c-text-2);
-}
-
-.cta-button {
-  margin-top: 4px;
-  display: inline-block;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--vp-c-brand-1);
-  background-color: var(--vp-c-brand-soft);
-  transition: background-color 0.2s, color 0.2s;
-}
-
-.cta-card:hover .cta-button {
-  background-color: var(--vp-c-brand-1);
-  color: var(--vp-c-white);
-}
-
-.sponsor-fade-enter-active,
-.sponsor-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.sponsor-fade-enter-from,
-.sponsor-fade-leave-to {
-  opacity: 0;
-}
+<style>
+/* dark mode (unscoped so it can see the html.dark class) */
+.dark .partner .on-light { display: none; }
+.dark .partner .on-dark { display: block !important; }
 </style>
