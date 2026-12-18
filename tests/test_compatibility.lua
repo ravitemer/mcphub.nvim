@@ -112,7 +112,7 @@ T["check_hub flags idle older same-major local hubs for safe automatic upgrade"]
         local_auth = 1,
         version = older,
         activeClients = 0,
-        mcpEndpoint = { totalClients = 0 },
+        mcpEndpoint = { activeClients = 0 },
     })
     eq(idle.ok, false)
     eq(idle.ours, true)
@@ -125,6 +125,7 @@ T["check_hub flags idle older same-major local hubs for safe automatic upgrade"]
         local_auth = 1,
         version = older,
         activeClients = 1,
+        mcpEndpoint = { activeClients = 0 },
     })
     eq(busy_sse.upgrade_idle, false)
 
@@ -135,9 +136,31 @@ T["check_hub flags idle older same-major local hubs for safe automatic upgrade"]
         local_auth = 1,
         version = older,
         activeClients = 0,
-        mcpEndpoint = { totalClients = 1 },
+        mcpEndpoint = { activeClients = 1 },
     })
     eq(busy_mcp.upgrade_idle, false)
+
+    -- Missing or malformed MCP statistics cannot establish that the hub is idle.
+    for _, endpoint in ipairs({ false, {}, { totalClients = 0 }, { activeClients = "0" }, vim.NIL }) do
+        local unknown = version.check_hub({
+            status = "ok",
+            server_id = "mcp-hub",
+            local_auth = 1,
+            version = older,
+            activeClients = 0,
+            mcpEndpoint = endpoint,
+        })
+        eq(unknown.upgrade_idle, false)
+    end
+
+    local missing = version.check_hub({
+        status = "ok",
+        server_id = "mcp-hub",
+        local_auth = 1,
+        version = older,
+        activeClients = 0,
+    })
+    eq(missing.upgrade_idle, false)
 
     -- Newer major version -> never downgrade even if idle
     local newer_major = version.check_hub({
@@ -146,6 +169,7 @@ T["check_hub flags idle older same-major local hubs for safe automatic upgrade"]
         local_auth = 1,
         version = (required.major + 1) .. ".0.0",
         activeClients = 0,
+        mcpEndpoint = { activeClients = 0 },
     })
     eq(newer_major.upgrade_idle, false)
 
@@ -155,6 +179,7 @@ T["check_hub flags idle older same-major local hubs for safe automatic upgrade"]
         server_id = "mcp-hub",
         version = older,
         activeClients = 0,
+        mcpEndpoint = { activeClients = 0 },
     })
     eq(unauth.upgrade_idle, false)
 end
@@ -219,7 +244,7 @@ T["_start_context auto-upgrades an idle older local hub but never interrupts bus
             local_auth = 1,
             version = older,
             activeClients = 0,
-            mcpEndpoint = { totalClients = 0 },
+            mcpEndpoint = { activeClients = 0 },
         })
         eq(restarted1, true)
         eq(stopped1, nil)
@@ -231,9 +256,22 @@ T["_start_context auto-upgrades an idle older local hub but never interrupts bus
             local_auth = 1,
             version = older,
             activeClients = 1,
+            mcpEndpoint = { activeClients = 0 },
         })
         eq(restarted2, false)
         assert(type(stopped2) == "string" and stopped2:find("Incompatible running mcp-hub", 1, true) ~= nil)
+
+        -- An external client alone must also prevent a local restart.
+        local restarted, stopped = run_case({
+            status = "ok",
+            server_id = "mcp-hub",
+            local_auth = 1,
+            version = older,
+            activeClients = 0,
+            mcpEndpoint = { activeClients = 1 },
+        })
+        eq(restarted, false)
+        assert(type(stopped) == "string" and stopped:find("Incompatible running mcp-hub", 1, true) ~= nil)
 
         -- Case 3: Remote hub on older version (even with 0 clients) -> never calls local hard-restart
         local restarted3, stopped3 = run_case({
@@ -242,6 +280,7 @@ T["_start_context auto-upgrades an idle older local hub but never interrupts bus
             local_auth = 1,
             version = older,
             activeClients = 0,
+            mcpEndpoint = { activeClients = 0 },
         }, { server_url = "https://hub.example" })
         eq(restarted3, false)
         assert(type(stopped3) == "string" and stopped3:find("Incompatible running mcp-hub", 1, true) ~= nil)

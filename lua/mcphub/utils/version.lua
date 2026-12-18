@@ -125,7 +125,9 @@ function M.check_hub(response, digest)
             and parts[1] == required.major
             and (parts[2] < required.minor or (parts[2] == required.minor and parts[3] < required.patch))
         local no_sse_clients = response.activeClients == 0
-        local no_mcp_clients = type(response.mcpEndpoint) ~= "table" or (response.mcpEndpoint.totalClients or 0) == 0
+        -- Only replace a listener when both client counts explicitly report zero.
+        local endpoint = response.mcpEndpoint
+        local no_mcp_clients = type(endpoint) == "table" and endpoint.activeClients == 0
         local upgrade_idle = authenticated and older_same_major and no_sse_clients and no_mcp_clients
         return {
             ok = false,
