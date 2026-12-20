@@ -229,6 +229,25 @@ MCPHub supports both `streamable-http` and `sse` remote servers.
 
 > **Note**: Remote servers use the same universal `${}` placeholder syntax as local servers across `url`, `headers`, and `oauth`. See the Universal Placeholder Syntax section above for full details.
 
+#### Public Zero-Auth Remote Server Example
+
+For public Streamable HTTP endpoints that do not require an API token or OAuth flow (such as [Health Vietnam](https://github.com/healthvietnam/healthvietnam.com), which exposes 12 read-only educational health reference and clinical calculator tools), omit `headers` and `oauth` or pass only a descriptive `User-Agent`:
+
+```json
+{
+    "mcpServers": {
+        "health-vietnam": {
+            "name": "Health Vietnam",
+            "description": "Read-only medical reference search and clinical calculators (educational use only; do not send PHI)",
+            "url": "https://healthvietnam.com/mcp",
+            "headers": {
+                "User-Agent": "mcphub.nvim/1.0"
+            }
+        }
+    }
+}
+```
+
 #### Static OAuth Configuration (`oauth`)
 
 Remote servers that support RFC 7591 Dynamic Client Registration (DCR) work automatically without an `oauth` block. For servers that reject DCR (e.g. `HTTP 403` / `does not support dynamic client registration`) or require a pre-registered OAuth app and fixed redirect URI allowlist, configure an optional `oauth` object:
