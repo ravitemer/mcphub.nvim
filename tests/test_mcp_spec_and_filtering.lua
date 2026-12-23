@@ -135,4 +135,34 @@ T["renderer displays MCP title metadata and marks allowlist-excluded tools disab
     assert(pos_enabled < pos_disabled)
 end
 
+T["tool form validates the latest edit instead of reusing an earlier value"] = function()
+    local Tool = require("mcphub.ui.capabilities.tool")
+    local def = {
+        name = "estimate",
+        inputSchema = {
+            type = "object",
+            properties = { report = { type = "string" }, runs = { type = "integer" } },
+            required = { "report" },
+        },
+    }
+    local form = Tool:new("test", { def = def }, { draw = function() end })
+    form:render_param_form(0)
+
+    form:handle_param_update("report", "monthly")
+    form:handle_param_update("runs", "500")
+    form:handle_param_update("report", "")
+    form:handle_param_update("runs", "twenty")
+
+    local ok, _, errors = form:validate_all_params()
+    eq(ok, false)
+    eq(errors.report, "Required parameter")
+    eq(errors.runs, "Invalid integer value: twenty")
+    eq(form.state.params.values, { runs = "twenty" })
+
+    form:handle_param_update("report", "weekly")
+    form:handle_param_update("runs", "")
+    eq(form:validate_all_params(), true)
+    eq(form.state.params.values, { report = "weekly" })
+end
+
 return T

@@ -106,7 +106,7 @@ For global or custom installs, make the matching `mcp-hub` executable available 
 - Adding (`<A>`), editing (`<e>`), deleting (`<d>`) MCP servers in easy and intuitive with MCP Hub. You don't need to edit the `servers.json` file directly. 
 - Install servers from the Marketplace (`M`)
 - Toggle servers, tools, and resources etc
-- Test tools and resources directly in Neovim
+- Test tools and resources directly in Neovim. Submit checks your latest edits. Clear an optional field to omit it, or cancel an edit to keep the previous value.
 
 ### Builtin Native Servers
 
