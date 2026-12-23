@@ -133,28 +133,18 @@ end
 -- Action handling
 -- Common callback logic for input handling
 function ToolHandler:handle_param_update(param_name, input)
-    -- Clear previous error
-    self.state.params.errors[param_name] = nil
-
-    -- Handle empty input
+    local params = self.state.params
     if input == "" then
-        -- Check if field is required
-        local is_required = vim.tbl_contains(self.parsedInputSchema.required or {}, param_name)
-        if is_required then
-            self.state.params.errors[param_name] = "Required parameter"
-        else
-            -- For optional fields, clear value and error
-            self.state.params.values[param_name] = nil
+        params.values[param_name] = nil
+        params.errors[param_name] = nil
+        if vim.tbl_contains(self.parsedInputSchema.required or {}, param_name) then
+            params.errors[param_name] = "Required parameter"
         end
     else
-        -- Only validate non-empty input
-        local ok, err = self:validate_param(param_name, input)
-        if not ok then
-            self.state.params.errors[param_name] = err
-        else
-            -- Update value
-            self.state.params.values[param_name] = input
-        end
+        -- Keep invalid edits visible so Submit validates the same value the user sees.
+        params.values[param_name] = input
+        local _, err = self:validate_param(param_name, input)
+        params.errors[param_name] = err
     end
     self.view:draw()
 end
