@@ -245,7 +245,7 @@ M.TypeHandlers = {
         validate = function(value, schema)
             -- Parse JSON array string and validate each item
             local ok, arr = utils.json_decode(value)
-            if not ok or type(arr) ~= "table" then
+            if not ok or not vim.isarray(arr) then
                 return false
             end
             -- If items has enum, validate against allowed values
