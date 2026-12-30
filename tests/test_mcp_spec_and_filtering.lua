@@ -165,4 +165,31 @@ T["tool form validates the latest edit instead of reusing an earlier value"] = f
     eq(form.state.params.values, { report = "weekly" })
 end
 
+T["tool form requires a JSON array even for a single job"] = function()
+    local Tool = require("mcphub.ui.capabilities.tool")
+    local def = {
+        name = "estimate",
+        inputSchema = {
+            type = "object",
+            properties = { jobs = { type = "array", items = { type = "object" } } },
+            required = { "jobs" },
+        },
+    }
+    local form = Tool:new("test", { def = def }, { draw = function() end })
+    form:render_param_form(0)
+
+    for _, value in ipairs({ '{"runMs":500}', "{}" }) do
+        form:handle_param_update("jobs", value)
+        local ok, _, errors = form:validate_all_params()
+        eq(ok, false)
+        eq(errors.jobs, "Invalid array value: " .. value)
+    end
+
+    form:handle_param_update("jobs", "[]")
+    eq(form:validate_all_params(), true)
+    form:handle_param_update("jobs", '[{"runMs":500}]')
+    eq(form:validate_all_params(), true)
+    eq(form:convert_param("jobs", form.state.params.values.jobs), { { runMs = 500 } })
+end
+
 return T
